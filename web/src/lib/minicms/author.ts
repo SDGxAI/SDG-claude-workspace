@@ -58,7 +58,7 @@ ${FORMAT}`;
 }
 
 /** Der Auftrag aus dem Briefing (ohne Bilder – die kommen als eigene Blöcke dazu). */
-export function buildTask(b: BuildBriefing, opts: { extra?: string; imageCount?: number } = {}): string {
+export function buildTask(b: BuildBriefing, opts: { extra?: string; imageCount?: number; videoCount?: number } = {}): string {
   const lines = [
     `Marke: ${b.brand}`,
     `Produkt / Aktion: ${b.title}`,
@@ -76,6 +76,9 @@ export function buildTask(b: BuildBriefing, opts: { extra?: string; imageCount?:
     opts.imageCount
       ? `Bilder: Es folgen ${opts.imageCount} Fotos der Marke, jedes mit seiner Adresse. Verwende sie passend zum Inhalt und nur mit genau diesen Adressen. Braucht die Seite ein weiteres Bild, setze einen Platzhalter.`
       : "Bilder: Es liegen keine Fotos vor. Setze an jeder Bildstelle einen gut sichtbaren Platzhalter – die echten Fotos tragen wir danach in SDG Sites ein.",
+    opts.videoCount
+      ? `Videos: Danach ${opts.videoCount === 1 ? "folgt 1 Video" : `folgen ${opts.videoCount} Videos`} der Marke (MP4), jedes mit Dateiname und Adresse. Du kannst sie nicht ansehen – der Dateiname sagt, was sie zeigen. Baue jedes als <video controls playsinline preload="metadata"> mit genau dieser Adresse ein und setze als poster eines der Fotos, das dazu passt. Kein Autoplay mit Ton.`
+      : "",
   ];
   return lines.filter((l) => l !== "").join("\n");
 }
