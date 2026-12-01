@@ -1,5 +1,6 @@
 import postcss, { type AtRule, type ChildNode, type Root, type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { ASK_D2S, isCmsFont } from "./rules";
 import type { Issues } from "./types";
 
 /**
@@ -8,7 +9,9 @@ import type { Issues } from "./types";
  * - html/body/:root zielen auf den Projekt-Wrapper (`.<token>`)
  * - reine Element-Selektoren wirken nur innerhalb des Projekts (:where(.<token>))
  * - Breakpoints als @container statt @media, vw als cqi
- * - keine eigenen Schriften (@font-face/@import fallen weg)
+ * - keine eigenen Schriften (@font-face/@import fallen weg); genutzt werden
+ *   dürfen nur Schriften, die das MiniCMS bereitstellt (siehe rules.ts)
+ * - Custom Properties der Seite (:root) stehen auf `:root, :host`
  * - Bilder über Custom Properties, die der Wrapper aus media.get_asset_link() setzt
  * - @keyframes-Namen mit Präfix
  */
@@ -22,8 +25,20 @@ const GENERIC_FONTS = new Set([
   "ubuntu", "cantarell", "noto sans", "oxygen", "oxygen-sans", "fira sans", "droid sans", "liberation sans",
 ]);
 
-/** Schriften, die das MiniCMS selbst bereitstellt (/d2s_managed/, z. B. im Kawaii-Projekt). */
-const MINICMS_FONTS = new Set(["quicksand"]);
+/** Schriftfamilien aus einer Google-Fonts-Adresse (css?family=… und css2?family=…). */
+export function fontFamiliesFromUrl(url: string): string[] {
+  const out: string[] = [];
+  for (const m of url.matchAll(/[?&]family=([^&]+)/g)) {
+    for (const part of decodeURIComponent(m[1].replace(/\+/g, " ")).split("|")) {
+      const name = part.split(":")[0].trim();
+      if (name) out.push(name);
+    }
+  }
+  return out;
+}
+
+const ROOT_SELECTORS = new Set([":root", "html", ":host"]);
+const SCHEME_VARS = new Set(["--scheme-primary", "--scheme-primary-hover"]);
 
 export function prefixClass(token: string, name: string): string {
   return name.startsWith(`${token}__`) || name === token ? name : `${token}__${name}`;
@@ -137,9 +152,40 @@ export function transformCss(
   let droppedFontFace = false;
   let droppedMedia = false;
 
+  // Custom Properties der Seite gehören auf `:root, :host` – nur dort sieht
+  // sie der Shadow-Root. (Innerhalb von Breakpoints bleiben sie am Wrapper,
+  // weil :host außerhalb des Containers liegt.)
+  const hostVars: postcss.Declaration[] = [];
+  root.each((node) => {
+    if (node.type !== "rule") return;
+    const selectors = node.selector.split(",").map((x) => x.trim().toLowerCase());
+    if (!selectors.every((x) => ROOT_SELECTORS.has(x))) return;
+    node.each((decl) => {
+      if (decl.type === "decl" && decl.prop.startsWith("--")) hostVars.push(decl);
+    });
+  });
+  if (hostVars.length) {
+    const host = postcss.rule({ selector: ":root,\n:host" });
+    hostVars.forEach((decl) => host.append(decl.remove()));
+    root.prepend(host);
+  }
+  root.walkDecls((decl) => {
+    if (SCHEME_VARS.has(decl.prop.toLowerCase())) {
+      issues.rule(`Das CSS setzt ${decl.prop} neu. Diese Farbe gibt der Store der Marke vor; wer sie überschreibt, zerstört die Bausteine der D2S (Buttons, Newsletter). Bitte eine eigene Variable verwenden.`);
+      decl.remove();
+    }
+  });
+
   root.walkAtRules((at) => {
     const name = at.name.toLowerCase();
-    if (name === "import" || name === "charset") {
+    if (name === "import") {
+      const families = fontFamiliesFromUrl(at.params);
+      if (families.length) families.filter((f) => !isCmsFont(f)).forEach((f) => fonts.add(f));
+      else issues.rule(`Das CSS lädt ein fremdes Stylesheet (@import ${at.params.slice(0, 60)}). Im MiniCMS sind keine fremden Quellen erlaubt. ${ASK_D2S}`);
+      at.remove();
+      return;
+    }
+    if (name === "charset") {
       at.remove();
       return;
     }
@@ -173,6 +219,7 @@ export function transformCss(
   root.walkRules((rule: Rule) => {
     const parent = rule.parent as AtRule | undefined;
     if (parent?.type === "atrule" && /keyframes$/i.test(parent.name)) return;
+    if (rule.parent === root && rule.selector === ":root,\n:host") return;
     rule.selector = transformSelector(rule.selector, token, true);
   });
 
@@ -199,8 +246,7 @@ export function transformCss(
       const families = prop === "font" ? value.split(/\d(?:px|rem|em|%)?(?:\/[\d.]+\w*)?\s+/).pop() ?? "" : value;
       // nur die Hauptschrift zählt – der Rest der Liste sind Ersatzschriften
       const name = (families.split(",")[0] ?? "").trim().replace(/^['"]|['"]$/g, "");
-      if (name && !name.startsWith("var(") && !GENERIC_FONTS.has(name.toLowerCase()) && !MINICMS_FONTS.has(name.toLowerCase()))
-        fonts.add(name);
+      if (name && !name.startsWith("var(") && !GENERIC_FONTS.has(name.toLowerCase()) && !isCmsFont(name)) fonts.add(name);
     }
     decl.value = value;
   });

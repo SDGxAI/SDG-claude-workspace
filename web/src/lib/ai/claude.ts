@@ -23,6 +23,16 @@ const PREFERRED = ["claude-haiku-5-5", "claude-haiku-4-5"];
 const ENV_MODEL =
   process.env.ANTHROPIC_UMSETZEN_MODEL || process.env.ANTHROPIC_TRANSLATE_MODEL || "";
 
+/** Für das Bauen ganzer Seiten: das gründlichste verfügbare Modell zuerst. */
+const BUILD_PREFERRED = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6"];
+const ENV_BUILD_MODEL = process.env.ANTHROPIC_BUILD_MODEL || "";
+
+/**
+ * Modelle, bei denen die API eine abgelehnte Anfrage selbst auf einem anderen
+ * Modell wiederholt (serverseitiger Fallback).
+ */
+const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+
 /** Ältere Modelle kennen den Parameter „effort“ nicht. */
 const NO_EFFORT = /haiku-4-5|sonnet-4-5|opus-4-1|claude-3/;
 
@@ -56,6 +66,97 @@ export async function defaultModel(): Promise<string> {
   return PREFERRED.find((id) => ids.has(id)) ?? PREFERRED[PREFERRED.length - 1];
 }
 
+/** Modell für „Mit Claude umsetzen“: Vorgabe aus dem Hosting, sonst das gründlichste verfügbare. */
+export async function buildModel(): Promise<string> {
+  if (ENV_BUILD_MODEL) return ENV_BUILD_MODEL;
+  const ids = new Set((await listModels()).map((m) => m.id));
+  return BUILD_PREFERRED.find((id) => ids.has(id)) ?? BUILD_PREFERRED[0];
+}
+
+/** Fehler der API in einen Satz für die Oberfläche übersetzen. */
+function failure(err: unknown, model: string): AskResult {
+  if (err instanceof Anthropic.AuthenticationError) return { ok: false, error: "Der KI-Schlüssel wird abgelehnt (401)." };
+  if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError)
+    return {
+      ok: false,
+      error: `Das gewählte KI-Modell „${model}“ ist mit diesem Schlüssel nicht nutzbar. Bitte ein anderes Modell wählen.`,
+    };
+  if (err instanceof Anthropic.RateLimitError) return { ok: false, error: "Zu viele KI-Anfragen. Bitte kurz warten." };
+  if (err instanceof Anthropic.BadRequestError)
+    return { ok: false, error: `Die KI konnte die Anfrage nicht verarbeiten (${err.message}).` };
+  if (err instanceof Anthropic.APIConnectionTimeoutError)
+    return { ok: false, error: "Die KI hat zu lange gebraucht. Bitte die Änderung kleiner fassen oder ein schnelleres Modell wählen." };
+  if (err instanceof Anthropic.APIConnectionError)
+    return { ok: false, error: "Die KI ist gerade nicht erreichbar. Bitte gleich erneut versuchen." };
+  if (err instanceof Anthropic.APIError)
+    return { ok: false, error: `Die KI ist gerade ausgelastet (${err.status ?? "Fehler"}). Bitte gleich erneut versuchen.` };
+  return { ok: false, error: "Die KI-Antwort konnte nicht verarbeitet werden. Bitte erneut versuchen." };
+}
+
+const NO_KEY: AskResult = {
+  ok: false,
+  error: "Die KI-Funktion ist noch nicht eingerichtet (KI-Schlüssel fehlt). Bitte im Hosting einen ANTHROPIC_API_KEY hinterlegen.",
+};
+
+/**
+ * Eine lange Anfrage an Claude (ganze Seite schreiben): Die Antwort wird
+ * gestreamt, damit auch mehrere Minuten Schreibzeit nicht in eine Zeitgrenze
+ * laufen. `onText` meldet laufend, wie viele Zeichen schon da sind. Bilder
+ * können als Inhaltsblöcke mitgegeben werden.
+ */
+export async function askClaudeLong(opts: {
+  system: string;
+  content: string | Anthropic.Beta.BetaContentBlockParam[];
+  maxTokens: number;
+  model?: string;
+  effort?: AiEffort;
+  timeoutMs?: number;
+  onText?: (chars: number) => void;
+}): Promise<AskResult> {
+  const c = client();
+  if (!c) return NO_KEY;
+  const model = opts.model?.trim() || (await buildModel());
+  const run = (withFallback: boolean) => {
+    const stream = c.beta.messages.stream(
+      {
+        model,
+        max_tokens: opts.maxTokens,
+        system: opts.system,
+        messages: [{ role: "user", content: opts.content }],
+        ...(NO_EFFORT.test(model) ? {} : { output_config: { effort: opts.effort ?? "medium" } }),
+        ...(withFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+      },
+      { timeout: opts.timeoutMs ?? 280_000 },
+    );
+    let chars = 0;
+    stream.on("text", (delta) => {
+      chars += delta.length;
+      opts.onText?.(chars);
+    });
+    return stream.finalMessage();
+  };
+  try {
+    let message: Anthropic.Beta.BetaMessage;
+    try {
+      message = await run(FALLBACK_MODELS.has(model));
+    } catch (err) {
+      // Schlüssel oder Modell kennt den Fallback nicht → einmal ohne versuchen.
+      if (!(err instanceof Anthropic.BadRequestError) || !FALLBACK_MODELS.has(model)) throw err;
+      message = await run(false);
+    }
+    if (message.stop_reason === "refusal") {
+      return { ok: false, error: "Die KI hat diese Anfrage abgelehnt. Bitte das Briefing anders formulieren." };
+    }
+    const text = message.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    return { ok: true, text, truncated: message.stop_reason === "max_tokens" };
+  } catch (err) {
+    return failure(err, model);
+  }
+}
+
 /**
  * Eine Anfrage an Claude. Mit `schema` antwortet das Modell garantiert als
  * JSON in dieser Form (strukturierte Ausgabe); ältere Modelle ohne diese
@@ -70,13 +171,7 @@ export async function askClaude(opts: {
   schema?: Record<string, unknown>;
 }): Promise<AskResult> {
   const c = client();
-  if (!c) {
-    return {
-      ok: false,
-      error:
-        "Die KI-Funktion ist noch nicht eingerichtet (KI-Schlüssel fehlt). Bitte im Hosting einen ANTHROPIC_API_KEY hinterlegen.",
-    };
-  }
+  if (!c) return NO_KEY;
   const model = opts.model?.trim() || (await defaultModel());
   const base = {
     model,
@@ -111,24 +206,7 @@ export async function askClaude(opts: {
       .join("");
     return { ok: true, text, truncated: message.stop_reason === "max_tokens" };
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError)
-      return { ok: false, error: "Der KI-Schlüssel wird abgelehnt (401)." };
-    if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError)
-      return {
-        ok: false,
-        error: `Das gewählte KI-Modell „${model}“ ist mit diesem Schlüssel nicht nutzbar. Bitte ein anderes Modell wählen.`,
-      };
-    if (err instanceof Anthropic.RateLimitError)
-      return { ok: false, error: "Zu viele KI-Anfragen. Bitte kurz warten." };
-    if (err instanceof Anthropic.BadRequestError)
-      return { ok: false, error: `Die KI konnte die Anfrage nicht verarbeiten (${err.message}).` };
-    if (err instanceof Anthropic.APIConnectionTimeoutError)
-      return { ok: false, error: "Die KI hat zu lange gebraucht. Bitte die Änderung kleiner fassen oder ein schnelleres Modell wählen." };
-    if (err instanceof Anthropic.APIConnectionError)
-      return { ok: false, error: "Die KI ist gerade nicht erreichbar. Bitte gleich erneut versuchen." };
-    if (err instanceof Anthropic.APIError)
-      return { ok: false, error: `Die KI ist gerade ausgelastet (${err.status ?? "Fehler"}). Bitte gleich erneut versuchen.` };
-    return { ok: false, error: "Die KI-Antwort konnte nicht verarbeitet werden. Bitte erneut versuchen." };
+    return failure(err, model);
   }
 }
 

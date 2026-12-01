@@ -1,7 +1,8 @@
 import * as cheerio from "cheerio";
 import type { AnyNode, Element } from "domhandler";
-import { idAttr, prefixClass, transformCss } from "./css";
+import { fontFamiliesFromUrl, idAttr, prefixClass, transformCss } from "./css";
 import { buildContentJs, type Handler } from "./js";
+import { ASK_D2S, CMS_FONTS, isCmsFont, NETWORK_RE, TRACKING_RE } from "./rules";
 import type { Issues, TextUnit } from "./types";
 
 /**
@@ -119,6 +120,9 @@ export interface ConvertResult {
   fonts: string[];
   /** CSS-Bilder: Custom Property → Asset-Index */
   cssAssets: { variable: string; index: number }[];
+  /** Adresse des Marken-Logos bzw. des Browser-Symbols der Seite (für uclogo.png / favicon.png). */
+  logo: string | null;
+  favicon: string | null;
 }
 
 /** Alle Bild-/Video-Adressen der Seite in fester Reihenfolge. */
@@ -181,7 +185,7 @@ class Converter {
   private asset(url: string): string | null {
     const i = this.assetIndex.get(url.trim());
     if (i === undefined) return null;
-    if (PLACEHOLDER_RE.test(url)) this.issues.error(`Platzhalterbild auf der Seite (${url.slice(0, 60)}) – bitte durch das finale Bild ersetzen.`);
+    if (PLACEHOLDER_RE.test(url)) this.issues.error(`Platzhalterbild auf der Seite (${url.slice(0, 60)}) – bitte durch das finale Bild ersetzen.`, "inhalt");
     return `__SDG_ASSET_${i}__`;
   }
 
@@ -197,10 +201,21 @@ class Converter {
       keywords: $('meta[name="keywords"]').attr("content")?.trim() ?? "",
     };
 
-    // CSS aus allen <style>-Blöcken; externe Stylesheets (z. B. Google Fonts) fallen weg
+    // CSS aus allen <style>-Blöcken. Fremde Stylesheets sind nicht erlaubt –
+    // einzige Ausnahme: ein Schriften-Link für die Vorschau, der nur Schriften
+    // lädt, die das MiniCMS ohnehin bereitstellt (fällt beim Export weg).
     const styles = $("style").toArray().map((el) => $(el).text());
-    if ($('link[rel~="stylesheet"]').length)
-      this.issues.info("Externe Stylesheets (z. B. Google Fonts) wurden entfernt – im MiniCMS sind keine CDNs erlaubt.");
+    const linkedFonts: string[] = [];
+    $('link[rel~="stylesheet"]').each((_, el) => {
+      const href = $(el).attr("href") ?? "";
+      const families = /fonts\.(googleapis|bunny)\./i.test(href) ? fontFamiliesFromUrl(href) : [];
+      if (!families.length) {
+        this.issues.rule(`Fremdes Stylesheet (${href.slice(0, 60) || "ohne Adresse"}): Im MiniCMS sind keine fremden Stylesheets und keine CDNs erlaubt. ${ASK_D2S}`);
+        return;
+      }
+      linkedFonts.push(...families.filter((f) => !isCmsFont(f)));
+      this.issues.info("Der Schriften-Link der Vorschau wurde entfernt – die Schriften stellt das MiniCMS bereit.");
+    });
     const cssAssetVar = new Map<string, string>();
     const { css, fonts } = transformCss(
       styles.join("\n\n"),
@@ -219,6 +234,11 @@ class Converter {
       },
       this.issues,
     );
+    const missingFonts = [...new Set([...fonts, ...linkedFonts])];
+    if (missingFonts.length)
+      this.issues.rule(
+        `${missingFonts.length === 1 ? "Die Schrift" : "Die Schriften"} ${missingFonts.slice(0, 4).map((f) => `„${f}“`).join(", ")} gibt es im MiniCMS nicht (vorhanden: ${CMS_FONTS.join(", ")}). Eigene Schriften darf ein Projekt nicht mitbringen. Entweder eine vorhandene Schrift nehmen oder die Schriftdateien (woff2 und otf) an die D2S schicken – sobald sie dort eingebaut ist, verschwindet dieser Punkt von selbst.`,
+      );
 
     // Skripte
     const scripts: string[] = [];
@@ -226,7 +246,12 @@ class Converter {
       const node = $(el);
       const type = (node.attr("type") ?? "").toLowerCase();
       if (node.attr("src")) {
-        this.issues.error(`Externes Skript entfernt (${node.attr("src")!.slice(0, 60)}) – im MiniCMS sind keine fremden Skripte erlaubt.`);
+        const src = node.attr("src")!;
+        this.issues.rule(
+          TRACKING_RE.test(src)
+            ? `Tracking-Skript (${src.slice(0, 60)}): Tracking darf ein Projekt nicht selbst einbauen. Matomo und Facebook richtet die D2S ein, Google Tag Manager lehnt sie grundsätzlich ab. ${ASK_D2S}`
+            : `Fremdes Skript (${src.slice(0, 60)}): Im MiniCMS sind keine fremden Skripte und keine CDNs erlaubt. ${ASK_D2S}`,
+        );
         return;
       }
       if (/ld\+json/.test(type)) {
@@ -235,7 +260,14 @@ class Converter {
       }
       if (type && !/javascript|module|^text\/babel$/.test(type)) return;
       const code = node.text();
-      if (code.trim()) scripts.push(code);
+      if (!code.trim()) return;
+      if (TRACKING_RE.test(code)) {
+        this.issues.rule(`Ein Skript der Seite enthält Tracking (${TRACKING_RE.exec(code)![0]}). Tracking darf ein Projekt nicht selbst einbauen: Matomo und Facebook richtet die D2S ein, Google Tag Manager lehnt sie grundsätzlich ab. ${ASK_D2S}`);
+        return;
+      }
+      if (NETWORK_RE.test(code))
+        this.issues.rule(`Ein Skript der Seite baut eine Verbindung ins Netz auf (${NETWORK_RE.exec(code)![0].trim()}). Jede Verbindung nach außen braucht die Einwilligung der Besucher (Klaro) und die Freigabe der D2S. ${ASK_D2S}`);
+      scripts.push(code);
     });
 
     const body = $("body").first();
@@ -287,17 +319,23 @@ class Converter {
 
     for (const u of this.units) {
       for (const t of u.de) {
-        if (/lorem ipsum/i.test(t)) this.issues.error("Blindtext („Lorem ipsum“) auf der Seite – bitte durch den finalen Text ersetzen.");
-        else if (/platzhalter|placeholder|blindtext/i.test(t) || (t.length < 40 && /\bfolgt\b|coming soon|\btbd\b|\bxxx+\b/i.test(t)))
-          this.issues.error(`Platzhalter auf der Seite: „${t}“ – bitte durch den finalen Inhalt ersetzen.`);
+        if (/lorem ipsum/i.test(t)) this.issues.error("Blindtext („Lorem ipsum“) auf der Seite – bitte durch den finalen Text ersetzen.", "inhalt");
+        else if (/platzhalter|placeholder|blindtext|\[bitte ergänzen/i.test(t) || (t.length < 40 && /\bfolgt\b|coming soon|\btbd\b|\bxxx+\b/i.test(t)))
+          this.issues.error(`Platzhalter auf der Seite: „${t.slice(0, 90)}“ – bitte durch den finalen Inhalt ersetzen.`, "inhalt");
       }
     }
     for (const m of this.html.matchAll(/<!--([\s\S]*?)-->/g)) {
       if (/\b(todo|fixme)\b/i.test(m[1])) this.issues.warn(`Offener Hinweis im Code: „${m[1].trim().replace(/\s+/g, " ").slice(0, 90)}“`);
     }
-    if ($("a[href^='file:']").length) this.issues.error("Es gibt Links auf lokale Dateien (file://) – bitte durch echte Adressen oder Sprungmarken (#…) ersetzen.");
+    if ($("a[href^='file:']").length) this.issues.error("Es gibt Links auf lokale Dateien (file://) – bitte durch echte Adressen oder Sprungmarken (#…) ersetzen.", "inhalt");
 
-    return { twig, css, js, units: this.units, sourceLang, meta, skus: skuList, fonts, cssAssets: this.cssAssets };
+    const logoEl =
+      $("header img, nav img").filter((_, el) => /logo/i.test(`${el.attribs.class ?? ""} ${el.attribs.alt ?? ""} ${el.attribs.src ?? ""} ${el.attribs.id ?? ""}`)).first();
+    const anyLogo = logoEl.length ? logoEl : $("img").filter((_, el) => /logo/i.test(`${el.attribs.class ?? ""} ${el.attribs.alt ?? ""} ${el.attribs.id ?? ""}`)).first();
+    const logo = anyLogo.attr("src")?.trim() || null;
+    const favicon = $('link[rel~="icon"], link[rel="apple-touch-icon"]').first().attr("href")?.trim() || null;
+
+    return { twig, css, js, units: this.units, sourceLang, meta, skus: skuList, fonts: missingFonts, cssAssets: this.cssAssets, logo, favicon };
   }
 
   // ---------- Newsletter ----------
@@ -599,11 +637,16 @@ class Converter {
     const tag = el.tagName.toLowerCase();
     if (SKIP.has(tag) || this.consumed.has(el)) return "";
     if (["iframe", "object", "embed"].includes(tag)) {
-      this.issues.error("Eingebettete fremde Inhalte (z. B. YouTube, Karten) wurden entfernt – im MiniCMS nicht erlaubt. Videos bitte als MP4 einbauen.");
+      this.issues.rule(`Eingebetteter fremder Inhalt (${(el.attribs.src ?? el.attribs.data ?? tag).slice(0, 60)}): YouTube, Karten und andere fremde Inhalte übertragen Daten der Besucher und sind im MiniCMS ohne Einwilligung (Klaro) nicht erlaubt. Videos bitte als MP4 einbauen. ${ASK_D2S}`);
+      return "";
+    }
+    if (tag === "img" && TRACKING_RE.test(el.attribs.src ?? "")) {
+      this.issues.rule(`Zählpixel (${(el.attribs.src ?? "").slice(0, 60)}): Tracking darf ein Projekt nicht selbst einbauen. ${ASK_D2S}`);
       return "";
     }
     if (this.newsletters.has(el)) return this.newsletter(el, parentCtx);
-    if (tag === "form") this.issues.warn("Die Seite enthält ein Formular, das im MiniCMS nicht abgeschickt werden kann – bitte mit der D2S klären.");
+    if (tag === "form")
+      this.issues.rule(`Die Seite enthält ein eigenes Formular. Im MiniCMS gibt es nur die Newsletter-Anmeldung der D2S (ein E-Mail-Feld); andere Formulare lassen sich nicht abschicken und brauchen ein Captcha der D2S. ${ASK_D2S}`);
     if (!parentCtx.svg && this.isLangSwitcher(el)) {
       this.issues.info("Die Sprachauswahl wurde entfernt – die Sprache wählt das MiniCMS.");
       return "";
@@ -633,7 +676,7 @@ class Converter {
       }
       const href = el.attribs.href ?? "";
       if (BUY_RE.test(text) && href && !href.startsWith("#"))
-        this.issues.warn(`Kauf-Link ohne Artikelnummer: „${text.slice(0, 40)}“ → ${href.slice(0, 70)}. Für das MiniCMS braucht der Link die Artikelnummer (Shop-Link mit Artikelnummer oder data-sku).`);
+        this.issues.warn(`Kauf-Link ohne Artikelnummer: „${text.slice(0, 40)}“ → ${href.slice(0, 70)}. Für das MiniCMS braucht der Link die Artikelnummer (Shop-Link mit Artikelnummer oder data-sku).`, "inhalt");
     }
 
     const attrs = this.attrs(el, ctx, tag);

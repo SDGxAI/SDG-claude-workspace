@@ -73,9 +73,20 @@ sind. Solche Aufnahmen (und Dateien über 50 MB) bitte als Transferlink in das
 gelbe Feld eintragen.
 
 Admins bekommen bei jedem neuen Briefing eine Mitteilung und eine E-Mail. In
-der Detailansicht können sie den Status setzen, mit **Text erstellen** den
-KI-Text erzeugen und mit **Für Claude kopieren** alles als fertige Anleitung
-für den ersten Wurf in Claude übernehmen.
+der Detailansicht können sie den Status setzen und mit **Text erstellen** den
+KI-Text erzeugen.
+
+**Briefing anpassen oder ergänzen:** Kommen neue Infos dazu, lässt sich das
+Briefing jederzeit ändern – Admins immer, die Marke selbst, solange es nicht
+erledigt ist.
+
+**Mit Claude umsetzen** (Admins): Ein Klick, und Claude baut aus dem Briefing
+die Seite – mit den Fotos aus dem Briefing und genau nach den Vorgaben des
+Mini-CMS der Agentur. Das dauert zwei bis vier Minuten. Danach steht die Seite
+unter **Projekte**. Wünsche, die im Mini-CMS nicht möglich sind (z. B. ein
+YouTube-Video, eine eigene Schrift, Tracking), baut Claude nicht – und sagt,
+warum und dass dafür die Agentur gefragt werden muss. Unter „Optionen“ lassen
+sich zusätzliche Wünsche für die Umsetzung mitgeben.
 
 ## Exportieren
 
@@ -84,10 +95,20 @@ für den ersten Wurf in Claude übernehmen.
   Doppelklick im Browser öffnen lässt.
 - **Als ZIP-Archiv** – nur Admins: die HTML-Datei plus einen Ordner mit den
   Bildern.
-- **Für die Agentur (Twig)** – nur Admins: ein ZIP fürs MiniCMS der Agentur
-  mit einer `.twig`-Vorlage und einem `assets`-Ordner (Bilder, CSS, JavaScript
-  als eigene Dateien, geladen über `{{ asset('…') }}`). Kann so direkt an die
-  Agentur gehen.
+- **Für die Agentur (MiniCMS)** – nur Admins: das fertige Projekt für das
+  Mini-CMS der Agentur (Twig, CSS, JavaScript, Texte in Deutsch, Englisch und
+  Französisch, Bilder). Vor dem Download prüft SDG Sites alles gegen die
+  Vorgaben der Agentur. **Solange rote Punkte offen sind, gibt es kein ZIP.**
+  Nur dieses ZIP geht an die Agentur.
+
+## Mini-CMS-Ampel
+
+Neben dem Titel jedes Projekts steht die Ampel **Mini-CMS**. Grün: Die Seite
+hält die Vorgaben der Agentur ein. Gelb: Es ist noch etwas offen (z. B. ein
+Platzhalterbild). Rot: Die Seite verstößt gegen eine Vorgabe und kann so nicht
+an die Agentur gehen. Ein Klick zeigt, was zu tun ist. Auch der KI-Editor
+kennt die Vorgaben und lehnt Wünsche ab, die im Mini-CMS nicht möglich sind.
+Die ganze Liste steht in `web/docs/MINICMS.md`.
 
 ## Fragen?
 

@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteBriefing, generateBriefingText, setBriefingStatus } from "@/lib/actions/briefings";
 import { aiTextToPlain, BRIEFING_STATUS } from "@/lib/briefing";
+import { copyPrompt } from "@/lib/minicms/author";
+import { BriefingBuild } from "@/components/briefings/BriefingBuild";
+import { BriefingEdit } from "@/components/briefings/BriefingEdit";
 import type { BriefingAiText, BriefingStatus } from "@/types/database";
 
 interface Briefing {
@@ -18,23 +21,24 @@ interface Briefing {
   inspirationUrls: string[];
   inspirationNote: string | null;
   aiText: BriefingAiText | null;
+  goLive: string | null;
+  wantsAiText: boolean;
+  /** Seite, die aus dem Briefing gebaut wurde (falls schon geschehen). */
+  projectId: string | null;
 }
 
-/** Anleitung für Claude: daraus entsteht der erste Wurf der Landingpage. */
+/** Anleitung für ein Claude-Fenster – mit denselben Mini-CMS-Regeln wie „Mit Claude umsetzen“. */
 function claudePrompt(b: Briefing): string {
-  return [
-    `Erstelle eine moderne, einladende Landingpage (eine HTML-Datei) für die Marke ${b.brand}: „${b.title}“${b.articleNumber ? ` (Artikelnummer ${b.articleNumber})` : ""}.`,
-    "",
-    "Produktinfos:",
-    b.productInfo,
-    b.important ? `\nWas der Marke wichtig ist: ${b.important}` : "",
-    b.aiText ? `\nVerwende diesen Text:\n\n${aiTextToPlain(b.aiText)}` : b.ownText ? `\nVerwende diesen Text:\n\n${b.ownText}` : "",
-    b.inspirationUrls.length ? `\nInspiration: ${b.inspirationUrls.join(", ")}${b.inspirationNote ? ` – ${b.inspirationNote}` : ""}` : "",
-    "",
-    "Bilder: Setze gut sichtbare Platzhalter ein. Die echten Fotos tragen wir danach von Hand in SDG Sites ein.",
-  ]
-    .filter((l) => l !== "")
-    .join("\n");
+  return copyPrompt({
+    brand: b.brand,
+    title: b.title,
+    articleNumber: b.articleNumber,
+    productInfo: b.productInfo,
+    important: b.important,
+    text: b.aiText ? aiTextToPlain(b.aiText) : b.ownText,
+    inspirationUrls: b.inspirationUrls,
+    inspirationNote: b.inspirationNote,
+  });
 }
 
 async function copy(text: string, done: () => void) {
@@ -46,7 +50,17 @@ async function copy(text: string, done: () => void) {
   }
 }
 
-export function BriefingActions({ briefing, isAdmin, canDelete }: { briefing: Briefing; isAdmin: boolean; canDelete: boolean }) {
+export function BriefingActions({
+  briefing,
+  isAdmin,
+  canEdit,
+  canDelete,
+}: {
+  briefing: Briefing;
+  isAdmin: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -71,6 +85,23 @@ export function BriefingActions({ briefing, isAdmin, canDelete }: { briefing: Br
 
   return (
     <aside className="space-y-5 lg:sticky lg:top-6 lg:self-start">
+      {isAdmin && <BriefingBuild briefingId={briefing.id} projectId={briefing.projectId} />}
+      {canEdit && (
+        <BriefingEdit
+          briefing={{
+            id: briefing.id,
+            title: briefing.title,
+            articleNumber: briefing.articleNumber,
+            goLive: briefing.goLive,
+            productInfo: briefing.productInfo,
+            important: briefing.important,
+            ownText: briefing.ownText,
+            wantsAiText: briefing.wantsAiText,
+            inspirationNote: briefing.inspirationNote,
+            hasAiText: !!briefing.aiText,
+          }}
+        />
+      )}
       {isAdmin && (
         <section className="rounded-3xl border border-white bg-white/90 p-6 shadow-sm">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">Status</h2>
@@ -90,12 +121,12 @@ export function BriefingActions({ briefing, isAdmin, canDelete }: { briefing: Br
           </div>
           <button
             onClick={() => copy(claudePrompt(briefing), () => setCopied(true))}
-            className="mt-4 w-full rounded-full bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-700"
+            className="mt-4 w-full rounded-full border border-neutral-200 bg-white px-4 py-2 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-50"
           >
-            {copied ? "Kopiert ✓ – jetzt in Claude einfügen" : "📋 Für Claude kopieren"}
+            {copied ? "Kopiert ✓ – jetzt in Claude einfügen" : "📋 Anleitung für Claude kopieren"}
           </button>
           <p className="mt-2 text-xs text-neutral-500">
-            Kopiert eine fertige Anleitung mit allen Infos (und dem KI-Text, falls erstellt) für den ersten Wurf in Claude.
+            Für ein eigenes Claude-Fenster: die Anleitung mit allen Infos und den Mini-CMS-Regeln. Einfacher ist „Mit Claude umsetzen“ oben.
           </p>
         </section>
       )}

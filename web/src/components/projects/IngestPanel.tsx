@@ -34,8 +34,12 @@ export function IngestPanel({
       `mit dem Header „Authorization: Bearer ${token}". Die Antwort ist das vollständige, aktuelle HTML ` +
       `(inklusive aller Änderungen, die inzwischen direkt in SDG Sites gemacht wurden). ` +
       `Arbeite immer auf genau dieser Datei weiter – nicht auf einer älteren Fassung aus diesem Chat. ` +
+      `VERBINDLICH: Die Seite geht an die Agentur D2S und muss den Regeln ihres Mini-CMS entsprechen. ` +
+      `Hole die Regeln mit HTTP GET ${endpoint}?regeln=1 (gleicher Header) und halte sie ausnahmslos ein. ` +
+      `Verlangt ein Wunsch etwas, das die Regeln verbieten, baue es NICHT – sag, welche Regel es verbietet und dass dafür die D2S gefragt werden muss. ` +
       `Wenn du fertig bist: Schicke das vollständige HTML per HTTP POST an dieselbe Adresse, ` +
       `mit demselben Header und dem JSON-Body {"html": "<hier das komplette HTML>"}. ` +
+      `Die Antwort enthält das Feld „minicms“: Stehen dort Verstöße, behebe sie und lade erneut hoch. ` +
       `Nutze genau diesen Schlüssel und diese Adresse.`
     : "";
 

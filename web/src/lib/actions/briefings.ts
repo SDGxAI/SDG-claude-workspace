@@ -158,6 +158,57 @@ async function notifyAdmins(b: { id: string; title: string; brand: string; from:
   }
 }
 
+export interface BriefingUpdate {
+  title: string;
+  articleNumber?: string;
+  goLive?: string;
+  productInfo: string;
+  important?: string;
+  ownText?: string;
+  inspirationNote?: string;
+}
+
+/**
+ * Briefing nachträglich anpassen oder ergänzen (neue Infos, Korrekturen).
+ * Admins immer; wer es eingereicht hat, solange es nicht erledigt ist.
+ */
+export async function updateBriefing(id: string, input: BriefingUpdate): Promise<{ ok: true } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me) return { ok: false, error: "Bitte melde dich erneut an." };
+  const { data: row } = await (await createClient()).from("briefings").select("created_by, status, wants_ai_text").eq("id", id).maybeSingle();
+  if (!row) return { ok: false, error: "Briefing nicht gefunden." };
+  if (!me.is_admin && !(row.created_by === me.id && row.status !== "erledigt")) {
+    return { ok: false, error: "Dieses Briefing kannst du nicht mehr ändern." };
+  }
+  const title = text(input.title, 160);
+  const productInfo = text(input.productInfo, 8000);
+  if (!title) return { ok: false, error: "Bitte das Produkt oder die Aktion nennen." };
+  if (!productInfo) return { ok: false, error: "Bitte ein paar Infos zum Produkt eintragen." };
+  const ownText = text(input.ownText, 20000);
+  if (!row.wants_ai_text && !ownText) return { ok: false, error: "Bitte den Text eintragen." };
+  const goLive = /^\d{4}-\d{2}-\d{2}$/.test(input.goLive ?? "") ? input.goLive! : null;
+
+  // Die Rechte sind oben geprüft – geschrieben wird mit dem Dienstschlüssel,
+  // weil die Datenbank Änderungen sonst nur Admins erlaubt.
+  const { error } = await createAdminClient()
+    .from("briefings")
+    .update({
+      title,
+      article_number: text(input.articleNumber, 60),
+      go_live: goLive,
+      product_info: productInfo,
+      important: text(input.important, 1000),
+      own_text: ownText,
+      inspiration_note: text(input.inspirationNote, 1000),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+  if (error) return { ok: false, error: "Das Briefing konnte nicht gespeichert werden." };
+  revalidatePath("/briefings");
+  revalidatePath(`/briefings/${id}`);
+  return { ok: true };
+}
+
 async function requireAdmin(): Promise<Fail | null> {
   const me = await getCurrentProfile();
   return me?.is_admin ? null : { ok: false, error: "Nur für Admins." };

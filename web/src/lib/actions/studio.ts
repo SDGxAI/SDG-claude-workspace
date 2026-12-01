@@ -9,6 +9,7 @@ import {
   aiView,
   appendCss,
   applyPatches,
+  cleanHtml,
   load,
   pageCss,
   pickFragment,
@@ -16,6 +17,8 @@ import {
   type Patch,
 } from "@/lib/page/html";
 import { loadPage, savePage } from "@/lib/page/store";
+import { checkPage, newRuleBreaks } from "@/lib/minicms/lint";
+import { editorRules } from "@/lib/minicms/rules";
 import type { CommentAnchor } from "@/types/database";
 
 /**
@@ -62,7 +65,9 @@ export type AiEditResult =
 const SYSTEM = `You edit one SIMBA-DICKIE-GROUP marketing landing page.
 You get an INSTRUCTION (usually German), the page CSS (read-only context) and an HTML EXCERPT. Every element in the excerpt carries a data-sid attribute.
 
-Answer with JSON: {"edits":[{"sid":"…","html":"…"}],"css":"…","summary":"…","needs_whole_page":false}
+Answer with JSON: {"edits":[{"sid":"…","html":"…"}],"css":"…","summary":"…","needs_whole_page":false,"blocked":""}
+
+${editorRules()}
 
 Rules:
 - Each edit replaces the element with that data-sid – its complete outer HTML – by "html". Pick the SMALLEST element that covers the change. Never return a large container when only a small part changes.
@@ -73,12 +78,13 @@ Rules:
 - Never invent image URLs and never add photos of people. If a new image is needed, add a neutral placeholder block and say so in the summary – the team replaces it by hand.
 - "summary": one short German sentence saying what you changed.
 - If the instruction concerns parts of the page that are not in the excerpt, return no edits and set "needs_whole_page": true.
-- If the instruction is unclear or nothing has to change, return no edits and explain why in "summary" (German).`;
+- If the instruction is unclear or nothing has to change, return no edits and explain why in "summary" (German).
+- "blocked": empty string unless a MiniCMS rule forbids what the instruction asks for (see above).`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["edits", "css", "summary", "needs_whole_page"],
+  required: ["edits", "css", "summary", "needs_whole_page", "blocked"],
   properties: {
     edits: {
       type: "array",
@@ -92,6 +98,7 @@ const SCHEMA = {
     css: { type: "string" },
     summary: { type: "string" },
     needs_whole_page: { type: "boolean" },
+    blocked: { type: "string" },
   },
 };
 
@@ -100,6 +107,7 @@ interface AiAnswer {
   css?: unknown;
   summary?: unknown;
   needs_whole_page?: unknown;
+  blocked?: unknown;
 }
 
 const MAX_PAGE_CHARS = 300_000;
@@ -191,6 +199,10 @@ export async function aiEdit(input: {
 
   const { answer, restore } = res;
   const summary = typeof answer.summary === "string" ? answer.summary.trim() : "";
+  // Die KI hat abgelehnt, weil das MiniCMS den Wunsch nicht zulässt.
+  const blocked = typeof answer.blocked === "string" ? answer.blocked.trim() : "";
+  if (blocked) return { ok: false, error: `Im Mini-CMS nicht möglich: ${blocked}` };
+  const before = cleanHtml($.html());
   const edits: AiEdit[] = [];
   for (const e of Array.isArray(answer.edits) ? answer.edits : []) {
     if (typeof e?.sid !== "string" || typeof e.html !== "string") continue;
@@ -206,6 +218,18 @@ export async function aiEdit(input: {
         ? `Nichts geändert – ${summary}`
         : "Die KI hat keine passende Stelle gefunden. Bitte die Anweisung genauer fassen.",
     };
+  }
+
+  // Sicherheitsnetz: Bringt die Änderung trotzdem einen Regelverstoß in die
+  // Seite, wird sie nicht gespeichert.
+  const { data: project } = await createAdminClient().from("projects").select("title, brand").eq("id", input.projectId).maybeSingle();
+  if (project) {
+    const after = checkPage(cleanHtml($.html()), project.title, project.brand);
+    // Der Stand davor wird nur geprüft, wenn danach überhaupt etwas nicht passt.
+    const broken = after.rules.length ? newRuleBreaks(checkPage(before, project.title, project.brand), after) : [];
+    if (broken.length) {
+      return { ok: false, error: `Nicht übernommen – die Änderung verstößt gegen das Mini-CMS: ${broken.map((i) => i.text).join(" ")}` };
+    }
   }
 
   const saved = await savePage(page.id, $.html(), {

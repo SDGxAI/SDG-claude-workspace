@@ -1,0 +1,159 @@
+{
+  "_hinweis": "Automatisch erzeugt aus dem MiniCMS der D2S (scripts/minicms-regeln.mjs). Nicht von Hand ändern.",
+  "stand": {
+    "commit": "07aafcf",
+    "datum": "2026-09-30"
+  },
+  "stores": [
+    "aquaplay",
+    "big",
+    "carson",
+    "corolle",
+    "dickie",
+    "eichhorn",
+    "jada",
+    "majorette",
+    "schipper",
+    "schuco",
+    "simba",
+    "smoby",
+    "tamiya",
+    "zoch"
+  ],
+  "langs": [
+    "en",
+    "de",
+    "fr",
+    "pl"
+  ],
+  "pflichtSprachen": [
+    "de",
+    "en",
+    "fr"
+  ],
+  "mediaExts": [
+    "mp4",
+    "mkv",
+    "png",
+    "jpg",
+    "svg",
+    "js",
+    "css",
+    "woff2",
+    "otf"
+  ],
+  "fonts": [
+    {
+      "family": "Archivo",
+      "file": "archivo.css",
+      "shadow": false,
+      "standalone": true
+    },
+    {
+      "family": "Brevia",
+      "file": "brevia.css",
+      "shadow": false,
+      "standalone": true
+    },
+    {
+      "family": "Buntype",
+      "file": "buntype.css",
+      "shadow": true,
+      "standalone": true
+    },
+    {
+      "family": "Mouse Memoirs",
+      "file": "mousememoirs.css",
+      "shadow": false,
+      "standalone": true
+    },
+    {
+      "family": "Quicksand",
+      "file": "quicksand.css",
+      "shadow": true,
+      "standalone": true
+    },
+    {
+      "family": "Roboto",
+      "file": "roboto.css",
+      "shadow": false,
+      "standalone": true
+    },
+    {
+      "family": "Roboto Flex",
+      "file": "roboto.css",
+      "shadow": false,
+      "standalone": true
+    }
+  ],
+  "sandbox": {
+    "tags": [
+      "if",
+      "set",
+      "for",
+      "block",
+      "embed",
+      "extends"
+    ],
+    "filters": [
+      "upper",
+      "escape",
+      "trans",
+      "json_encode",
+      "slice"
+    ],
+    "functions": [
+      "range",
+      "include",
+      "use"
+    ],
+    "methods": {
+      "product": [
+        "get_url",
+        "is_available",
+        "get_name",
+        "get_price",
+        "get_thumbnail",
+        "get_description_short",
+        "get_details",
+        "get_main_category_name"
+      ],
+      "captcha": [
+        "newsletter_signup_api_url",
+        "get_store_url"
+      ],
+      "category": [
+        "get_url",
+        "get_name"
+      ],
+      "media": [
+        "get_asset_link",
+        "get_project"
+      ],
+      "standalone": [
+        "is_standalone"
+      ]
+    }
+  },
+  "sharedComponents": [
+    "box",
+    "button",
+    "buttonlink",
+    "newsletter"
+  ],
+  "configKeys": [
+    "cache",
+    "d2s_css_helpers",
+    "d2s_js_helpers",
+    "matomo_id",
+    "facebook_id",
+    "store"
+  ],
+  "storeLogos": [
+    "majorette"
+  ],
+  "storeFavicons": [
+    "majorette",
+    "schipper"
+  ]
+}

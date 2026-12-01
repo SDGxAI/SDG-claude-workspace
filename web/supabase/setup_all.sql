@@ -957,3 +957,7 @@ $$;
 
 revoke all on function storage_overview() from public;
 grant execute on function storage_overview() to authenticated;
+
+-- 0020_briefing_project.sql  (Briefing mit der daraus gebauten Seite verknüpfen)
+
+alter table briefings add column if not exists project_id uuid references projects (id) on delete set null;

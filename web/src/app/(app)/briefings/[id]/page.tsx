@@ -10,6 +10,7 @@ import { brandGradient } from "@/lib/ui/brandColor";
 import type { BriefingFile, BriefingStatus } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+// „Mit Claude umsetzen“ läuft über eine eigene Adresse mit mehr Zeit (umsetzen/route.ts).
 export const maxDuration = 60;
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
@@ -159,8 +160,12 @@ export default async function BriefingPage({ params }: { params: Promise<{ id: s
             inspirationUrls: b.inspiration_urls,
             inspirationNote: b.inspiration_note,
             aiText: b.ai_text,
+            goLive: b.go_live,
+            wantsAiText: b.wants_ai_text,
+            projectId: b.project_id ?? null,
           }}
           isAdmin={me.is_admin}
+          canEdit={me.is_admin || (b.created_by === me.id && b.status !== "erledigt")}
           canDelete={me.is_admin || (b.created_by === me.id && b.status === "neu")}
         />
       </div>
