@@ -109,6 +109,13 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: `Der Export ist fehlgeschlagen: ${(err as Error).message}` }, { status: 500 });
   }
 
+  // Solange Fehler offen sind, gibt es kein ZIP – so geht nichts an die D2S,
+  // was gegen das MiniCMS verstößt oder unfertig ist.
+  if (result.blocked) {
+    await admin.storage.from(BUCKET).upload(cachePath, JSON.stringify(cache), { contentType: "application/json", upsert: true });
+    return NextResponse.json({ name: result.name, url: null, sizeBytes: 0, files: result.files.length, issues: result.issues });
+  }
+
   const zip = new JSZip();
   for (const f of result.files) zip.file(`${result.name}/${f.path}`, f.content);
   const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });

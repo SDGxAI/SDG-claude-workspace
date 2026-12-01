@@ -9,14 +9,15 @@ interface Issue {
 
 interface Result {
   name: string;
-  url: string;
+  /** null = gesperrt, weil noch Fehler offen sind. */
+  url: string | null;
   sizeBytes: number;
   files: number;
   issues: Issue[];
 }
 
 const GROUPS: { level: Issue["level"]; title: string; dot: string; box: string }[] = [
-  { level: "error", title: "Vor dem Versand erledigen", dot: "bg-red-500", box: "border-red-200 bg-red-50/60" },
+  { level: "error", title: "Erst erledigen – vorher gibt es kein ZIP", dot: "bg-red-500", box: "border-red-200 bg-red-50/60" },
   { level: "warn", title: "Bitte prüfen", dot: "bg-amber-400", box: "border-amber-200 bg-amber-50/60" },
   { level: "info", title: "Automatisch erledigt", dot: "bg-neutral-300", box: "border-neutral-200 bg-neutral-50" },
 ];
@@ -26,8 +27,10 @@ function formatMb(bytes: number): string {
 }
 
 /**
- * Export für das MiniCMS der Agentur: baut das Projekt im Agentur-Format,
- * zeigt die Prüfung (was vor dem Versand noch fehlt) und den Download.
+ * Export für das MiniCMS der Agentur – der einzige Weg, auf dem eine Seite an
+ * die D2S geht. Baut das Projekt im Agentur-Format und prüft es gegen die
+ * Vorgaben des MiniCMS. Den Download gibt es erst, wenn kein Fehler mehr
+ * offen ist.
  */
 export function MiniCmsExport({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const [state, setState] = useState<"running" | "done" | "error">("running");
@@ -74,9 +77,9 @@ export function MiniCmsExport({ projectId, onClose }: { projectId: string; onClo
       <div className="relative flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
         <div className="flex items-start justify-between gap-4 border-b border-neutral-100 px-6 py-5">
           <div>
-            <h2 className="text-lg font-bold text-neutral-900">MiniCMS-Entwurf</h2>
+            <h2 className="text-lg font-bold text-neutral-900">Für die Agentur (MiniCMS)</h2>
             <p className="mt-0.5 text-sm text-neutral-500">
-              Automatisch umgebaute Vorstufe mit Texten in DE/EN/FR. Für die Agentur wird daraus noch ein sauberes Quellprojekt (Twig, SCSS, JS) gebaut.
+              Das Projekt für die D2S: Twig, CSS, JS und Texte in DE/EN/FR – geprüft gegen die Vorgaben des Mini-CMS.
             </p>
           </div>
           <button onClick={onClose} aria-label="Schließen" className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700">
@@ -113,13 +116,15 @@ export function MiniCmsExport({ projectId, onClose }: { projectId: string; onClo
               >
                 <p className="font-semibold">
                   {errors
-                    ? `${errors} ${errors === 1 ? "Punkt muss" : "Punkte müssen"} noch erledigt werden.`
+                    ? `Noch nicht bereit für die Agentur: ${errors} ${errors === 1 ? "Punkt muss" : "Punkte müssen"} erst erledigt werden.`
                     : warnings
-                      ? "Entwurf fertig – bitte die gelben Punkte prüfen."
-                      : "Entwurf fertig und geprüft."}
+                      ? "Bereit für die Agentur – bitte vorher die gelben Punkte prüfen."
+                      : "Bereit für die Agentur – alle Vorgaben des Mini-CMS sind eingehalten."}
                 </p>
                 <p className="mt-1 opacity-80">
-                  Nicht direkt an die Agentur schicken: Sie braucht echte Quelldateien (Twig mit Daten und Schleifen, SCSS, sauberes JS). Die baut Claude aus diesem Entwurf als eigenes MiniCMS-Projekt.
+                  {errors
+                    ? "Solange rote Punkte offen sind, gibt es kein ZIP. Die Punkte auf der Seite beheben (der KI-Editor hilft) und den Export erneut starten. Was nur die D2S ändern kann, steht dabei."
+                    : "Das ZIP enthält den Projektordner so, wie ihn die D2S erwartet. Übergabe an die D2S per SFTP oder als ZIP."}
                 </p>
               </div>
 
@@ -143,9 +148,11 @@ export function MiniCmsExport({ projectId, onClose }: { projectId: string; onClo
                 );
               })}
 
-              <p className="text-xs text-neutral-400">
-                {result.name}.zip · {result.files} Dateien · {formatMb(result.sizeBytes)} · Link gilt eine Stunde
-              </p>
+              {result.url && (
+                <p className="text-xs text-neutral-400">
+                  {result.name}.zip · {result.files} Dateien · {formatMb(result.sizeBytes)} · Link gilt eine Stunde
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -155,14 +162,9 @@ export function MiniCmsExport({ projectId, onClose }: { projectId: string; onClo
             <button onClick={onClose} className="rounded-full px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100">
               Schließen
             </button>
-            {state === "done" && result && (
-              <a
-                href={result.url}
-                className={`rounded-full px-5 py-2 text-sm font-semibold text-white shadow-sm transition ${
-                  errors ? "bg-neutral-500 hover:bg-neutral-600" : "bg-sdg-red hover:brightness-95"
-                }`}
-              >
-                {errors ? "Trotzdem herunterladen" : "⬇ ZIP herunterladen"}
+            {state === "done" && result?.url && (
+              <a href={result.url} className="rounded-full bg-sdg-red px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-95">
+                ⬇ ZIP herunterladen
               </a>
             )}
           </div>

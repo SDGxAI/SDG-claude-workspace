@@ -315,6 +315,8 @@ export interface Database {
           inspiration_note: string | null;
           status: BriefingStatus;
           ai_text: BriefingAiText | null;
+          /** Seite, die aus dem Briefing entstanden ist (Spalte aus 0020 – fehlt sie, bleibt das Feld leer). */
+          project_id?: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -335,6 +337,7 @@ export interface Database {
           inspiration_note?: string | null;
           status?: BriefingStatus;
           ai_text?: BriefingAiText | null;
+          project_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;

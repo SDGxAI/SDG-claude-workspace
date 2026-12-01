@@ -4,6 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ingestHtmlIntoProject } from "@/lib/ingest/apply";
 import { cleanHtml } from "@/lib/page/html";
 import { loadPage } from "@/lib/page/store";
+import { checkPage } from "@/lib/minicms/lint";
+import { authorRules, MINICMS } from "@/lib/minicms/rules";
 
 // Braucht Node (cheerio, service_role) und darf nicht statisch werden.
 export const runtime = "nodejs";
@@ -22,10 +24,22 @@ function extractToken(req: NextRequest): string | null {
  * Claude-Schnittstelle (lesen): liefert den AKTUELLEN Stand der Seite als
  * HTML – inklusive aller Änderungen, die in Sites gemacht wurden. So arbeitet
  * Claude immer auf dem neuesten Stand weiter statt auf einer alten Fassung.
+ *
+ * Mit „?regeln=1“ kommen stattdessen die verbindlichen Vorgaben des MiniCMS
+ * der D2S, nach denen jede Seite gebaut sein muss.
  */
 export async function GET(req: NextRequest) {
   const token = extractToken(req);
   if (!token) return new NextResponse("Kein Update-Schlüssel übergeben.", { status: 401 });
+  if (req.nextUrl.searchParams.has("regeln")) {
+    const { data: known } = await createAdminClient().from("projects").select("id").eq("ingest_token", token).maybeSingle();
+    if (!known) return new NextResponse("Ungültiger Update-Schlüssel.", { status: 401 });
+    return new NextResponse(
+      `${authorRules()}\n\nStand des MiniCMS: ${MINICMS.stand.commit} (${MINICMS.stand.datum}).\n` +
+        `Nach jedem Hochladen prüft SDG Sites die Seite; die Antwort nennt Verstöße im Feld "minicms". Verstöße müssen behoben werden – eine Seite mit Verstößen geht nicht an die Agentur.\n`,
+      { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } },
+    );
+  }
   const { data: project } = await createAdminClient()
     .from("projects")
     .select("id")
@@ -80,7 +94,7 @@ export async function POST(req: NextRequest) {
 
   const { data: project } = await admin
     .from("projects")
-    .select("id, title")
+    .select("id, title, brand")
     .eq("ingest_token", token)
     .maybeSingle();
   if (!project) {
@@ -108,6 +122,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Eine Seite, die gegen das MiniCMS verstößt, wird nicht angenommen – so
+  // kann kein Regelverstoß in ein Projekt gelangen.
+  const check = checkPage(cleanHtml(html), project.title, project.brand);
+  if (check.fixable.length) {
+    const rules = check.fixable.map((i) => i.text);
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Nicht übernommen: Die Seite verstößt in ${rules.length} ${rules.length === 1 ? "Punkt" : "Punkten"} gegen das MiniCMS der D2S. Bitte beheben und erneut hochladen. Was das MiniCMS verbietet, wird nicht umgangen – sag dem Team, welche Regel es verbietet und dass dafür die D2S gefragt werden muss. Die Regeln: GET /api/ingest?regeln=1.`,
+        minicms: { ok: false, ordner: check.name, verstoesse: rules, offen: check.open.map((i) => i.text) },
+      },
+      { status: 422 },
+    );
+  }
+
   const result = await ingestHtmlIntoProject(admin, {
     pageId: page.id,
     projectId: project.id,
@@ -121,11 +150,16 @@ export async function POST(req: NextRequest) {
   }
 
   revalidatePath(`/projects/${project.id}`);
+
+  const rules = check.rules.map((i) => i.text);
   return NextResponse.json({
     ok: true,
     project: project.title,
     projectId: project.id,
     savedVersion: result.versionNo,
-    message: "Seite aktualisiert.",
+    minicms: { ok: rules.length === 0, ordner: check.name, verstoesse: rules, offen: check.open.map((i) => i.text) },
+    message: rules.length
+      ? `Seite aktualisiert. Offen bleibt: ${rules.join(" ")}`
+      : "Seite aktualisiert. Sie hält die Vorgaben des MiniCMS ein.",
   });
 }

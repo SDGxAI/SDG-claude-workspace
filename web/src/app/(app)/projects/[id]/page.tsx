@@ -7,6 +7,7 @@ import { listVersions, type VersionMeta } from "@/lib/actions/versions";
 import { renderHtml } from "@/lib/html/render";
 import { resolveImages } from "@/lib/storage";
 import { ExportMenu } from "@/components/projects/ExportMenu";
+import { MiniCmsStatus } from "@/components/projects/MiniCmsStatus";
 import { DeleteProjectButton } from "@/components/projects/DeleteProjectButton";
 import { IngestPanel } from "@/components/projects/IngestPanel";
 import { AnnounceButton } from "@/components/projects/AnnounceButton";
@@ -133,6 +134,7 @@ export default async function ProjectDetailPage({
             <span className={`rounded-full bg-gradient-to-br px-3 py-1 text-xs font-semibold text-neutral-700 ${brandGradient(project.brand)}`}>
               {project.brand}
             </span>
+            {page && !isShopify && <MiniCmsStatus projectId={id} stamp={page.updated_at ?? ""} />}
           </div>
         </div>
 
