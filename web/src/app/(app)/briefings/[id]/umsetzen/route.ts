@@ -18,7 +18,8 @@ export const dynamic = "force-dynamic";
 // Eine ganze Seite zu schreiben dauert ein paar Minuten.
 export const maxDuration = 300;
 
-const MAX_IMAGES = 8;
+const MAX_IMAGES = 12;
+const MAX_VIDEOS = 3;
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 /** Solange noch so viel Zeit bleibt, behebt Claude Regelverstöße in einem weiteren Durchgang. */
 const REPAIR_UNTIL_MS = 150_000;
@@ -72,6 +73,30 @@ async function preparePhotos(admin: Admin, briefingId: string, files: BriefingFi
 }
 
 /**
+ * Videos des Briefings für die Seite bereitstellen. Das MiniCMS spielt nur
+ * MP4 ab – andere Formate bleiben im Briefing und werden als offen gemeldet.
+ */
+async function prepareVideos(admin: Admin, briefingId: string, files: BriefingFile[]): Promise<{ name: string; url: string }[]> {
+  const videos = files.filter((f) => f.type === "video/mp4" || (f.type.startsWith("video/") && /\.mp4$/i.test(f.name))).slice(0, MAX_VIDEOS);
+  const done = await Promise.all(
+    videos.map(async (f, i) => {
+      try {
+        const { data } = await admin.storage.from("briefings").download(f.path);
+        if (!data) return null;
+        const base = f.name.replace(/\.[a-z0-9]+$/i, "").normalize("NFKD").replace(/[^\w-]+/g, "_").slice(0, 40) || "video";
+        const path = `briefing-${briefingId}/video-${i + 1}-${base}.mp4`;
+        const bucket = admin.storage.from("ki-assets");
+        const { error } = await bucket.upload(path, Buffer.from(await data.arrayBuffer()), { contentType: "video/mp4", upsert: true });
+        return error ? null : { name: f.name, url: bucket.getPublicUrl(path).data.publicUrl };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return done.filter((v): v is { name: string; url: string } => !!v);
+}
+
+/**
  * „Mit Claude umsetzen“: baut aus einem Briefing die Landingpage – von Anfang
  * an nach den Vorgaben des MiniCMS – und legt sie als Projekt an. Die Antwort
  * ist ein Strom aus JSON-Zeilen (Fortschritt, am Ende das Ergebnis).
@@ -113,8 +138,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       try {
         const admin = createAdminClient();
         const files = (b.files ?? []) as BriefingFile[];
-        if (files.some((f) => f.type.startsWith("image/"))) send({ t: "status", text: "Fotos werden vorbereitet …" });
-        const photos = await preparePhotos(admin, b.id, files);
+        if (files.length) send({ t: "status", text: "Fotos und Videos werden vorbereitet …" });
+        const [photos, videos] = await Promise.all([preparePhotos(admin, b.id, files), prepareVideos(admin, b.id, files)]);
+        const used = new Set(videos.map((v) => v.name));
+        const unusedVideos = files.filter((f) => f.type.startsWith("video/") && !used.has(f.name));
 
         const task = buildTask(
           {
@@ -127,13 +154,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             inspirationUrls: b.inspiration_urls ?? [],
             inspirationNote: b.inspiration_note,
           },
-          { extra, imageCount: photos.length },
+          { extra, imageCount: photos.length, videoCount: videos.length },
         );
         const content: Anthropic.Beta.BetaContentBlockParam[] = [{ type: "text", text: task }];
         photos.forEach((p, i) => {
           content.push({ type: "text", text: `Foto ${i + 1} („${p.name}“) – Adresse: ${p.url}` });
           content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: p.data } });
         });
+        videos.forEach((v, i) => content.push({ type: "text", text: `Video ${i + 1} („${v.name}“, MP4) – Adresse: ${v.url}` }));
 
         let lastSent = 0;
         const progress = (chars: number) => {
@@ -197,8 +225,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           projectId: created.projectId,
           name: check.name,
           blocked: answer.blocked.filter((x) => !seen.has(x.reason) && seen.add(x.reason)),
-          open: [...new Set([...check.open.map((i) => i.text), ...answer.open])],
+          open: [
+            ...new Set([
+              ...check.open.map((i) => i.text),
+              ...answer.open,
+              ...unusedVideos.map((f) =>
+                /\.mp4$/i.test(f.name) || f.type === "video/mp4"
+                  ? `Video „${f.name}“ ist nicht auf der Seite (höchstens ${MAX_VIDEOS} Videos je Seite).`
+                  : `Video „${f.name}“ ist nicht auf der Seite: Das Mini-CMS spielt nur MP4 ab – bitte als MP4 ins Briefing legen.`,
+              ),
+            ]),
+          ],
           photos: photos.length,
+          videos: videos.length,
         });
         controller.close();
       } catch (err) {
