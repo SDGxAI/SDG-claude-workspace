@@ -10,6 +10,7 @@ import { createProject } from "@/lib/actions/projects";
 import { aiTextToPlain } from "@/lib/briefing";
 import { buildSystem, buildTask, parseAnswer, repairTask, type BuildAnswer } from "@/lib/minicms/author";
 import { checkPage, type PageCheck } from "@/lib/minicms/lint";
+import { storeForBrand } from "@/lib/minicms/rules";
 import type { BriefingFile } from "@/types/database";
 
 export const runtime = "nodejs";
@@ -19,8 +20,9 @@ export const maxDuration = 300;
 
 const MAX_IMAGES = 8;
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
-/** Nur wenn nach dem ersten Wurf genug Zeit bleibt, behebt Claude Regelverstöße selbst. */
-const REPAIR_UNTIL_MS = 130_000;
+/** Solange noch so viel Zeit bleibt, behebt Claude Regelverstöße in einem weiteren Durchgang. */
+const REPAIR_UNTIL_MS = 150_000;
+const MAX_REPAIRS = 2;
 const DEADLINE_MS = 285_000;
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -85,6 +87,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { data: b } = await (await createClient()).from("briefings").select("*").eq("id", id).maybeSingle();
   if (!b) return Response.json({ error: "Briefing nicht gefunden." }, { status: 404 });
+  if (!storeForBrand(b.brand)) {
+    return Response.json(
+      { error: `Für die Marke ${b.brand} gibt es im Mini-CMS keinen Store – eine Seite dafür ließe sich nicht an die D2S übergeben. Das lässt sich nur mit der D2S klären.` },
+      { status: 422 },
+    );
+  }
 
   const started = Date.now();
   const encoder = new TextEncoder();
@@ -155,16 +163,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         let answer = first;
         let check: PageCheck = checkPage(answer.html, b.title, b.brand);
 
-        // Regelverstöße behebt Claude selbst – einmal, wenn die Zeit reicht.
-        if (check.fixable.length && Date.now() - started < REPAIR_UNTIL_MS) {
-          const second = await write(repairTask(answer.html, check.fixable), "Die Seite wird an die Mini-CMS-Regeln angepasst …");
-          if (typeof second !== "string") {
-            const recheck = checkPage(second.html, b.title, b.brand);
-            if (recheck.fixable.length <= check.fixable.length) {
-              answer = { html: second.html, blocked: [...answer.blocked, ...second.blocked], open: second.open.length ? second.open : answer.open };
-              check = recheck;
-            }
+        // Regelverstöße behebt Claude selbst, solange die Zeit reicht.
+        for (let round = 0; round < MAX_REPAIRS && check.rules.length && Date.now() - started < REPAIR_UNTIL_MS; round++) {
+          const next = await write(repairTask(answer.html, check.rules), "Die Seite wird an die Mini-CMS-Regeln angepasst …");
+          if (typeof next === "string") break;
+          const recheck = checkPage(next.html, b.title, b.brand);
+          if (recheck.rules.length <= check.rules.length) {
+            answer = { html: next.html, blocked: [...answer.blocked, ...next.blocked], open: next.open.length ? next.open : answer.open };
+            check = recheck;
           }
+        }
+        // Eine Seite, die gegen das MiniCMS verstößt, wird gar nicht erst angelegt.
+        if (check.rules.length) {
+          return fail(
+            `Die Seite wurde nicht angelegt, weil sie noch gegen das Mini-CMS verstößt: ${check.rules.map((i) => i.text).join(" ")} Bitte noch einmal „Mit Claude umsetzen“ klicken; steht der Grund im Briefing oder in den Zusatzwünschen, ihn dort entfernen.`,
+          );
         }
 
         send({ t: "status", text: "Die Seite wird angelegt …" });
@@ -184,7 +197,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           projectId: created.projectId,
           name: check.name,
           blocked: answer.blocked.filter((x) => !seen.has(x.reason) && seen.add(x.reason)),
-          rules: check.rules.map((i) => i.text),
           open: [...new Set([...check.open.map((i) => i.text), ...answer.open])],
           photos: photos.length,
         });

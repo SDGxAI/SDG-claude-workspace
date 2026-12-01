@@ -39,7 +39,7 @@ export function IngestPanel({
       `Verlangt ein Wunsch etwas, das die Regeln verbieten, baue es NICHT – sag, welche Regel es verbietet und dass dafür die D2S gefragt werden muss. ` +
       `Wenn du fertig bist: Schicke das vollständige HTML per HTTP POST an dieselbe Adresse, ` +
       `mit demselben Header und dem JSON-Body {"html": "<hier das komplette HTML>"}. ` +
-      `Die Antwort enthält das Feld „minicms“: Stehen dort Verstöße, behebe sie und lade erneut hoch. ` +
+      `Eine Seite, die gegen die Regeln verstößt, wird NICHT angenommen (Antwort 422, Feld „minicms.verstoesse“): behebe die Punkte und lade erneut hoch. ` +
       `Nutze genau diesen Schlüssel und diese Adresse.`
     : "";
 

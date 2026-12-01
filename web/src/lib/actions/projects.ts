@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { prepareHtml } from "@/lib/page/store";
 import { SDG_BRANDS } from "@/lib/brands";
+import { cleanHtml } from "@/lib/page/html";
+import { checkPage } from "@/lib/minicms/lint";
 import type { ProjectStatus } from "@/types/database";
 
 export type CreateProjectResult =
@@ -26,6 +28,15 @@ export async function createProject(input: {
   }
   if (!input.html.trim() || !/<[a-z][\s\S]*>/i.test(input.html)) {
     return { ok: false, error: "Die Datei enthält kein gültiges HTML." };
+  }
+
+  // Eine Seite, die gegen das MiniCMS der D2S verstößt, wird nicht angelegt.
+  const rules = checkPage(cleanHtml(input.html), title, input.brand).fixable;
+  if (rules.length) {
+    return {
+      ok: false,
+      error: `Die Seite verstößt gegen das Mini-CMS der D2S und wurde nicht angelegt: ${rules.map((i) => i.text).join(" ")}`,
+    };
   }
 
   const supabase = await createClient();

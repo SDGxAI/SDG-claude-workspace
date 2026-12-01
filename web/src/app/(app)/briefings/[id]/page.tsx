@@ -7,6 +7,7 @@ import { PageContainer } from "@/components/PageContainer";
 import { BriefingActions, BriefingText } from "@/components/briefings/BriefingActions";
 import { BRIEFING_STATUS, formatBytes } from "@/lib/briefing";
 import { brandGradient } from "@/lib/ui/brandColor";
+import { ASK_D2S, MINICMS, storeForBrand } from "@/lib/minicms/rules";
 import type { BriefingFile, BriefingStatus } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -164,6 +165,15 @@ export default async function BriefingPage({ params }: { params: Promise<{ id: s
             wantsAiText: b.wants_ai_text,
             projectId: b.project_id ?? null,
           }}
+          blocker={
+            storeForBrand(b.brand)
+              ? null
+              : `Für die Marke ${b.brand} gibt es im Mini-CMS keinen Store (vorhanden: ${MINICMS.stores.join(", ")}). Eine Seite dafür ließe sich nicht an die D2S übergeben. ${ASK_D2S}`
+          }
+          missing={[
+            ...(files.some((f) => f.type.startsWith("image/")) ? [] : ["Fotos – ohne sie bekommt die Seite Platzhalter, die vor der Übergabe ersetzt werden müssen."]),
+            ...(b.article_number ? [] : ["Artikelnummer – ohne sie gibt es keinen Kauf-Button."]),
+          ]}
           isAdmin={me.is_admin}
           canEdit={me.is_admin || (b.created_by === me.id && b.status !== "erledigt")}
           canDelete={me.is_admin || (b.created_by === me.id && b.status === "neu")}

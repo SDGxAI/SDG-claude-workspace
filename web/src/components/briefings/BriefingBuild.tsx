@@ -9,7 +9,6 @@ interface Result {
   projectId: string;
   name: string;
   blocked: { wish: string; reason: string }[];
-  rules: string[];
   open: string[];
   photos: number;
 }
@@ -34,7 +33,17 @@ function List({ title, items, tone }: { title: string; items: string[]; tone: "r
  * Anfang an nach den Vorgaben des MiniCMS. Wünsche, die dort nicht gehen,
  * setzt Claude nicht um und sagt, warum.
  */
-export function BriefingBuild({ briefingId, projectId }: { briefingId: string; projectId: string | null }) {
+export function BriefingBuild({
+  briefingId,
+  projectId,
+  blocker,
+  missing,
+}: {
+  briefingId: string;
+  projectId: string | null;
+  blocker: string | null;
+  missing: string[];
+}) {
   const router = useRouter();
   const [phase, setPhase] = useState<"idle" | "running" | "done" | "error">("idle");
   const [status, setStatus] = useState("");
@@ -55,6 +64,12 @@ export function BriefingBuild({ briefingId, projectId }: { briefingId: string; p
   }
 
   async function run() {
+    if (blocker) return;
+    if (
+      missing.length &&
+      !window.confirm(`Im Briefing fehlt noch:\n\n${missing.map((m) => `• ${m}`).join("\n")}\n\nBesser erst das Briefing ergänzen. Trotzdem jetzt bauen?`)
+    )
+      return;
     if ((projectId || result) && !window.confirm("Aus diesem Briefing gibt es schon eine Seite. Trotzdem eine weitere Seite anlegen?")) return;
     setPhase("running");
     setStatus("Wird vorbereitet …");
@@ -138,9 +153,21 @@ export function BriefingBuild({ briefingId, projectId }: { briefingId: string; p
         </div>
       ) : (
         <>
+          {blocker && <p className="mt-3 rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm leading-snug text-red-900">{blocker}</p>}
+          {!blocker && missing.length > 0 && (
+            <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm leading-snug text-amber-900">
+              <p className="font-semibold">Fehlt noch im Briefing</p>
+              <ul className="mt-1 list-disc space-y-1 pl-4">
+                {missing.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <button
             onClick={run}
-            className="mt-3 w-full rounded-full bg-sdg-red px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sdg-red-dark"
+            disabled={!!blocker}
+            className="mt-3 w-full rounded-full bg-sdg-red px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sdg-red-dark disabled:cursor-not-allowed disabled:opacity-40"
           >
             ✨ Mit Claude umsetzen
           </button>
@@ -184,7 +211,7 @@ export function BriefingBuild({ briefingId, projectId }: { briefingId: string; p
 
       {result && phase === "done" && (
         <div className="mt-4 space-y-3">
-          {!result.rules.length && !result.blocked.length && (
+          {!result.blocked.length && (
             <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
               Die Seite hält alle Vorgaben des Mini-CMS ein{result.photos ? ` und nutzt ${result.photos} Fotos aus dem Briefing` : ""}.
             </p>
@@ -194,7 +221,6 @@ export function BriefingBuild({ briefingId, projectId }: { briefingId: string; p
             tone="red"
             items={result.blocked.map((b) => (b.wish ? `„${b.wish}“: ${b.reason}` : b.reason))}
           />
-          <List title="Verstößt noch gegen das Mini-CMS – bitte auf der Seite beheben" tone="red" items={result.rules} />
           <List title="Noch offen, bevor die Seite an die D2S geht" tone="amber" items={result.open} />
         </div>
       )}

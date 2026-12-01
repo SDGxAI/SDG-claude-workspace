@@ -86,7 +86,10 @@ Mini-CMS der Agentur. Das dauert zwei bis vier Minuten. Danach steht die Seite
 unter **Projekte**. Wünsche, die im Mini-CMS nicht möglich sind (z. B. ein
 YouTube-Video, eine eigene Schrift, Tracking), baut Claude nicht – und sagt,
 warum und dass dafür die Agentur gefragt werden muss. Unter „Optionen“ lassen
-sich zusätzliche Wünsche für die Umsetzung mitgeben.
+sich zusätzliche Wünsche für die Umsetzung mitgeben. Fehlt im Briefing noch
+etwas (Fotos, Artikelnummer), steht das über dem Knopf – am besten erst
+ergänzen, dann entsteht die Seite ohne Platzhalter und lässt sich direkt
+exportieren.
 
 ## Exportieren
 

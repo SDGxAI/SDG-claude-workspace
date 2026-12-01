@@ -55,7 +55,13 @@ export function BriefingActions({
   isAdmin,
   canEdit,
   canDelete,
+  blocker,
+  missing,
 }: {
+  /** Grund, warum aus diesem Briefing keine Seite gebaut werden kann (z. B. Marke ohne Store). */
+  blocker: string | null;
+  /** Was im Briefing noch fehlt, damit die Seite ohne offene Punkte entsteht. */
+  missing: string[];
   briefing: Briefing;
   isAdmin: boolean;
   canEdit: boolean;
@@ -85,7 +91,7 @@ export function BriefingActions({
 
   return (
     <aside className="space-y-5 lg:sticky lg:top-6 lg:self-start">
-      {isAdmin && <BriefingBuild briefingId={briefing.id} projectId={briefing.projectId} />}
+      {isAdmin && <BriefingBuild briefingId={briefing.id} projectId={briefing.projectId} blocker={blocker} missing={missing} />}
       {canEdit && (
         <BriefingEdit
           briefing={{

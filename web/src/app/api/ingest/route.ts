@@ -122,6 +122,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Eine Seite, die gegen das MiniCMS verstößt, wird nicht angenommen – so
+  // kann kein Regelverstoß in ein Projekt gelangen.
+  const check = checkPage(cleanHtml(html), project.title, project.brand);
+  if (check.fixable.length) {
+    const rules = check.fixable.map((i) => i.text);
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Nicht übernommen: Die Seite verstößt in ${rules.length} ${rules.length === 1 ? "Punkt" : "Punkten"} gegen das MiniCMS der D2S. Bitte beheben und erneut hochladen. Was das MiniCMS verbietet, wird nicht umgangen – sag dem Team, welche Regel es verbietet und dass dafür die D2S gefragt werden muss. Die Regeln: GET /api/ingest?regeln=1.`,
+        minicms: { ok: false, ordner: check.name, verstoesse: rules, offen: check.open.map((i) => i.text) },
+      },
+      { status: 422 },
+    );
+  }
+
   const result = await ingestHtmlIntoProject(admin, {
     pageId: page.id,
     projectId: project.id,
@@ -136,8 +151,6 @@ export async function POST(req: NextRequest) {
 
   revalidatePath(`/projects/${project.id}`);
 
-  // Sofort-Prüfung gegen das MiniCMS – Claude erfährt Verstöße mit der Antwort.
-  const check = checkPage(cleanHtml(html), project.title, project.brand);
   const rules = check.rules.map((i) => i.text);
   return NextResponse.json({
     ok: true,
@@ -146,7 +159,7 @@ export async function POST(req: NextRequest) {
     savedVersion: result.versionNo,
     minicms: { ok: rules.length === 0, ordner: check.name, verstoesse: rules, offen: check.open.map((i) => i.text) },
     message: rules.length
-      ? `Seite aktualisiert – sie verstößt aber in ${rules.length} ${rules.length === 1 ? "Punkt" : "Punkten"} gegen das MiniCMS der D2S (siehe minicms.verstoesse). Bitte beheben und erneut hochladen; so kann die Seite nicht an die Agentur gehen. Was das MiniCMS verbietet, wird nicht umgangen, sondern dem Team gemeldet.`
+      ? `Seite aktualisiert. Offen bleibt: ${rules.join(" ")}`
       : "Seite aktualisiert. Sie hält die Vorgaben des MiniCMS ein.",
   });
 }

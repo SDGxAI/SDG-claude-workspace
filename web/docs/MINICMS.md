@@ -33,11 +33,12 @@ kein Text der D2S.
 
 | Schritt | Was passiert |
 | --- | --- |
-| **Briefing → „Mit Claude umsetzen“** | Claude bekommt Briefing, Fotos und die Bauanleitung. Die fertige Seite wird sofort geprüft; Verstöße behebt Claude in einem zweiten Durchgang. Wünsche, die das Mini-CMS verbietet, werden nicht gebaut und mit Begründung aufgelistet. |
+| **Briefing** | Zeigt vor dem Bauen, was noch fehlt (Fotos, Artikelnummer). Für eine Marke ohne Store im Mini-CMS lässt sich keine Seite bauen. |
+| **Briefing → „Mit Claude umsetzen“** | Claude bekommt Briefing, Fotos und die Bauanleitung. Die fertige Seite wird sofort geprüft; Verstöße behebt Claude in weiteren Durchgängen. Eine Seite mit Regelverstoß wird gar nicht erst angelegt. Wünsche, die das Mini-CMS verbietet, werden nicht gebaut und mit Begründung aufgelistet. |
 | **KI-Editor** | Kennt die Regeln. Verbotene Wünsche lehnt er mit Begründung ab. Bringt eine Änderung trotzdem einen Verstoß in die Seite, wird sie nicht gespeichert. |
-| **Claude von außen (Update-Schlüssel)** | Die Regeln sind über `GET /api/ingest?regeln=1` abrufbar. Nach jedem Hochladen nennt die Antwort die Verstöße im Feld `minicms`. |
+| **Claude von außen (Update-Schlüssel)** und **hochgeladene Dateien** | Die Regeln sind über `GET /api/ingest?regeln=1` abrufbar. Eine Seite mit Regelverstoß wird abgelehnt (Antwort 422, Verstöße im Feld `minicms`) und nicht gespeichert. |
 | **Projektseite** | Die Ampel „Mini-CMS“ neben dem Titel zeigt jederzeit, ob die Seite passt und was offen ist. |
-| **Export** | Wandelt die Seite um, lädt Bilder, übersetzt nach EN/FR und prüft alles. Bei offenen Fehlern gibt es kein ZIP. |
+| **Export** | Wandelt die Seite um, lädt Bilder, übersetzt nach EN/FR und prüft alles noch einmal als Sicherheitsnetz. Weil kein Regelverstoß mehr in eine Seite gelangt, bleibt hier nur Rot, was bewusst offen gelassen wurde (Platzhalter, Blindtext) oder beim Export selbst ausfällt (Bild, Übersetzung). |
 
 ## Checkliste: Das muss eine Seite einhalten
 
