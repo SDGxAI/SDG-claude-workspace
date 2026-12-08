@@ -6,6 +6,7 @@
  */
 import sharp from "sharp";
 import { DropboxError, dropboxLinkIn, toPageAsset } from "../src/lib/dropbox";
+import { ownImageUrls, palette } from "../src/lib/page/look";
 import { DropboxApi, cleanPath, connectDropbox, findFolder, folderMedia, insideBase, listFolders, openToken, sealToken } from "../src/lib/dropboxApi";
 
 let failed = 0;
@@ -172,6 +173,34 @@ async function main() {
       dropboxLinkIn("siehe https://evil.example/dropbox.com/scl/fo/abc") === null,
     "Ein Dropbox-Link in der Anweisung wird erkannt, fremde Adressen nicht",
   );
+
+  console.log("KI-Editor: Bilder ansehen und Farben messen");
+  // „Produkt“: rote Fläche (#e4002b) mit gelbem Streifen (#ffd100) auf weißem Grund, als JPEG
+  const product = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#ffffff" } })
+    .composite([
+      { input: { create: { width: 240, height: 200, channels: 3, background: "#e4002b" } }, left: 80, top: 50 },
+      { input: { create: { width: 240, height: 40, channels: 3, background: "#ffd100" } }, left: 80, top: 130 },
+    ])
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  const colors = await palette(product);
+  const close = (a: string, b: string) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 6);
+  const red = colors.find((c) => close(c.hex, "#e4002b"));
+  const yellow = colors.find((c) => close(c.hex, "#ffd100"));
+  ok(!!red && !!yellow && colors.length <= 4, `Farben des Produkts werden aus den Bildpunkten gemessen (${colors.map((c) => `${c.hex} ${Math.round(c.share * 100)}%`).join(", ")})`);
+  ok(!!red && Math.abs(red.share - 0.33) < 0.04 && colors[0].hex.startsWith("#f"), "Flächenanteile stimmen, der weiße Hintergrund ist als solcher erkennbar");
+  const cutout = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: { create: { width: 50, height: 50, channels: 4, background: "#0057b8" } }, left: 25, top: 25 }])
+    .png()
+    .toBuffer();
+  const cut = await palette(cutout);
+  ok(cut.length === 1 && close(cut[0].hex, "#0057b8") && cut[0].share > 0.95, "Bei freigestellten Bildern zählt der durchsichtige Hintergrund nicht mit");
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://abc.supabase.co";
+  const found = ownImageUrls([
+    `<img src="https://abc.supabase.co/storage/v1/object/public/ki-assets/p1/a.jpg"><img src="https://evil.example/x.png">`,
+    `.hero{background:url(https://abc.supabase.co/storage/v1/object/public/ki-assets/p1/hero.webp?v=2)} url('https://abc.supabase.co/storage/v1/object/public/ki-assets/p1/a.jpg') https://abc.supabase.co/storage/v1/object/public/ki-assets/p1/film.mp4`,
+  ]);
+  ok(found.join() === "https://abc.supabase.co/storage/v1/object/public/ki-assets/p1/a.jpg,https://abc.supabase.co/storage/v1/object/public/ki-assets/p1/hero.webp", "Angesehen werden nur Bilder aus dem eigenen Speicher (aus Seite und CSS, ohne Doppelte und Videos)");
 
   console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen.` : "\nAlle Prüfungen bestanden.");
   process.exit(failed ? 1 : 0);

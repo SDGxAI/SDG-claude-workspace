@@ -17,6 +17,7 @@ import {
   type Patch,
 } from "@/lib/page/html";
 import { loadPage, savePage } from "@/lib/page/store";
+import { lookAtImages, ownImageUrls, type SeenImage } from "@/lib/page/look";
 import { checkPage, newRuleBreaks } from "@/lib/minicms/lint";
 import { editorRules } from "@/lib/minicms/rules";
 import type { CommentAnchor } from "@/types/database";
@@ -66,7 +67,7 @@ export type AiEditResult =
 const SYSTEM = `You edit one SIMBA-DICKIE-GROUP marketing landing page.
 You get an INSTRUCTION (usually German), the page CSS (read-only context) and an HTML EXCERPT. Every element in the excerpt carries a data-sid attribute.
 
-Answer with JSON: {"edits":[{"sid":"…","html":"…"}],"css":"…","summary":"…","needs_whole_page":false,"blocked":""}
+Answer with JSON: {"edits":[{"sid":"…","html":"…"}],"css":"…","summary":"…","needs_whole_page":false,"needs_images":false,"blocked":""}
 
 ${editorRules()}
 
@@ -80,13 +81,15 @@ Rules:
 - FILES FROM DROPBOX: If the instruction ends with a list "FILES FROM DROPBOX", the team supplied these files for this page; you can look at the images. Use exactly the given URLs and no others. Images: <img> with a short German alt text that describes what you see, width and height from the given size, loading="lazy". Videos: <video controls playsinline preload="metadata"> with one of the supplied images as poster, never autoplay with sound. Put them where the instruction says; without a place, replace placeholder blocks or placeholder images whose surrounding text fits the picture. Do not use a file twice and do not force a file in that does not fit – name unused files in the summary. If a supplied image shows a child, do NOT use it and say so in the summary.
 - "summary": one short German sentence saying what you changed.
 - If the instruction concerns parts of the page that are not in the excerpt, return no edits and set "needs_whole_page": true.
+- IMAGES: You only see pictures when they are attached after the excerpt. If the instruction can only be done by looking at the pictures on the page (colours of the product, what a picture shows, texts that must match a picture) and none are attached, return no edits and set "needs_images": true – never answer that you cannot see images.
+- When pictures are attached, each comes with its colours measured from the pixels. For "the product's colours" pick the measured HEX values that belong to the product you see (not the background or shadows) and use exactly these values – do not estimate. Name the HEX values you used in the summary. Pantone names cannot be read from a photo: if Pantone is asked for, use the measured HEX values and say that exact Pantone numbers have to come from the brand's style guide.
 - If the instruction is unclear or nothing has to change, return no edits and explain why in "summary" (German).
 - "blocked": empty string unless a MiniCMS rule forbids what the instruction asks for (see above).`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["edits", "css", "summary", "needs_whole_page", "blocked"],
+  required: ["edits", "css", "summary", "needs_whole_page", "needs_images", "blocked"],
   properties: {
     edits: {
       type: "array",
@@ -100,6 +103,7 @@ const SCHEMA = {
     css: { type: "string" },
     summary: { type: "string" },
     needs_whole_page: { type: "boolean" },
+    needs_images: { type: "boolean" },
     blocked: { type: "string" },
   },
 };
@@ -109,6 +113,7 @@ interface AiAnswer {
   css?: unknown;
   summary?: unknown;
   needs_whole_page?: unknown;
+  needs_images?: unknown;
   blocked?: unknown;
 }
 
@@ -174,18 +179,29 @@ export async function aiEdit(input: {
         })
         .join("\n");
   }
-  // Fotos kann sich die KI ansehen (SVG und Videos nicht).
-  const images = assets
-    .filter((a) => a.kind === "image" && /\.(jpe?g|png)$/i.test(a.url))
-    .map((a, i) => ({ text: `Image „${String(a.name ?? "").slice(0, 120)}“ (file ${assets.indexOf(a) + 1}, picture ${i + 1}):`, url: a.url }));
+  // Fragt die Anweisung nach Farben oder kommen Dateien aus Dropbox, sieht sich
+  // die KI die Bilder gleich an – sonst erst, wenn sie selbst darum bittet.
+  let look = assets.length > 0 || /farb|colou?r|pantone|\bhex\b/i.test(instruction);
   const model = /^claude[\w.-]*$/.test(input.model ?? "") ? input.model : undefined;
 
   const $ = load(page.html);
   const css = pageCss($);
 
-  const ask = async (scopeSid: string | null) => {
+  // Bilder zum Ansehen: zuerst die aus Dropbox, dann die aus dem Ausschnitt,
+  // dann die übrigen der Seite (höchstens 8, nur aus dem eigenen Speicher).
+  const seen = new Map<string, Promise<SeenImage[]>>();
+  const pictures = (excerpt: string) => {
+    const labels = Object.fromEntries(assets.map((a, i) => [a.url, `File ${i + 1} from Dropbox („${String(a.name ?? "").slice(0, 120)}“)`]));
+    const urls = ownImageUrls([assets.filter((a) => a.kind === "image").map((a) => a.url).join(" "), excerpt, $("body").html() ?? "", css]);
+    const key = urls.join(" ");
+    if (!seen.has(key)) seen.set(key, lookAtImages(urls, labels));
+    return seen.get(key)!;
+  };
+
+  const ask = async (scopeSid: string | null, withImages: boolean) => {
     const frag = scopeSid ? pickFragment($, scopeSid) : null;
     const view = aiView(frag ? frag.html : ($("body").html() ?? ""));
+    const images = withImages ? await pictures(view.html) : [];
     if (view.html.length > MAX_PAGE_CHARS) {
       return {
         ok: false as const,
@@ -199,7 +215,12 @@ export async function aiEdit(input: {
         `INSTRUCTION:\n${instruction}\n` +
         (frag && scopeSid ? `(It refers to the element with data-sid="${scopeSid}".)\n` : "") +
         `\nPAGE CSS (read-only):\n${css}\n\n` +
-        `HTML EXCERPT${frag ? "" : " (whole page body)"}:\n${view.html}`,
+        `HTML EXCERPT${frag ? "" : " (whole page body)"}:\n${view.html}` +
+        (withImages
+          ? images.length
+            ? `\n\nATTACHED PICTURES (${images.length}) follow.`
+            : "\n\n(No pictures could be attached: the page has no photos in the Sites image storage.)"
+          : ""),
       maxTokens: frag ? 8000 : 16000,
       model,
       schema: SCHEMA,
@@ -219,8 +240,15 @@ export async function aiEdit(input: {
     return { ok: true as const, answer, restore: view.restore, scoped: !!frag };
   };
 
-  let res = await ask(sid);
-  if (res.ok && res.scoped && res.answer.needs_whole_page === true) res = await ask(null);
+  let res = await ask(sid, look);
+  // Höchstens zwei Nachfragen: ganze Seite statt Ausschnitt und/oder Bilder ansehen.
+  for (let again = 0; again < 2 && res.ok; again++) {
+    const wide = res.scoped && res.answer.needs_whole_page === true;
+    const see = !look && res.answer.needs_images === true;
+    if (!wide && !see) break;
+    look = look || see;
+    res = await ask(wide || !res.scoped ? null : sid, look);
+  }
   if (!res.ok) return res;
 
   const { answer, restore } = res;

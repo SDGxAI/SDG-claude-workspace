@@ -169,8 +169,8 @@ export async function askClaude(opts: {
   model?: string;
   effort?: AiEffort;
   schema?: Record<string, unknown>;
-  /** Bilder, die sich das Modell ansehen soll (öffentliche Adressen), jeweils mit einer Zeile Text davor. */
-  images?: { text: string; url: string }[];
+  /** Bilder, die sich das Modell ansehen soll (JPEG, base64), jeweils mit einer Zeile Text davor. */
+  images?: { text: string; data: string }[];
 }): Promise<AskResult> {
   const c = client();
   if (!c) return NO_KEY;
@@ -180,7 +180,7 @@ export async function askClaude(opts: {
         { type: "text", text: opts.user },
         ...opts.images.flatMap((img): Anthropic.ContentBlockParam[] => [
           { type: "text", text: img.text },
-          { type: "image", source: { type: "url", url: img.url } },
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: img.data } },
         ]),
       ]
     : opts.user;
