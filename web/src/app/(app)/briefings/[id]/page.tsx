@@ -6,6 +6,7 @@ import { getCurrentProfile } from "@/lib/auth";
 import { PageContainer } from "@/components/PageContainer";
 import { BriefingActions, BriefingText } from "@/components/briefings/BriefingActions";
 import { BriefingDropbox } from "@/components/briefings/BriefingDropbox";
+import { dropboxConfigured } from "@/lib/dropboxConfig";
 import { BRIEFING_STATUS, formatBytes } from "@/lib/briefing";
 import { brandGradient } from "@/lib/ui/brandColor";
 import { ASK_D2S, MINICMS, storeForBrand } from "@/lib/minicms/rules";
@@ -103,7 +104,7 @@ export default async function BriefingPage({ params }: { params: Promise<{ id: s
             )}
             {canEdit && (
               <div className="mb-4">
-                <BriefingDropbox briefingId={b.id} />
+                <BriefingDropbox briefingId={b.id} folders={me.is_admin && dropboxConfigured()} />
               </div>
             )}
             {files.length === 0 ? (

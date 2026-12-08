@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentProfile } from "@/lib/auth";
 import { DropboxError, fetchDropbox, fileStem } from "@/lib/dropbox";
+import { fetchDropboxFolder } from "@/lib/dropboxApi";
 import type { BriefingFile } from "@/types/database";
 
 export const runtime = "nodejs";
@@ -14,17 +15,23 @@ export const maxDuration = 300;
 const MAX_FILES = 60;
 
 /**
- * Fotos und Videos aus einem geteilten Dropbox-Link ins Briefing holen.
- * Mit `briefingId` werden sie an ein bestehendes Briefing gehängt, ohne
- * (neues Briefing) nur abgelegt und zurückgegeben.
+ * Fotos und Videos aus Dropbox ins Briefing holen – über einen geteilten Link
+ * (`link`) oder, für Admins, direkt aus einem Ordner der verbundenen Dropbox
+ * (`folder`, Pfad im Startordner). Mit `briefingId` werden sie an ein
+ * bestehendes Briefing gehängt, ohne (neues Briefing) nur abgelegt und
+ * zurückgegeben.
  */
 export async function POST(request: NextRequest) {
   const me = await getCurrentProfile();
   if (!me) return Response.json({ error: "Bitte melde dich erneut an." }, { status: 401 });
-  const body = (await request.json().catch(() => ({}))) as { link?: unknown; briefingId?: unknown; noKids?: unknown; have?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { link?: unknown; folder?: unknown; briefingId?: unknown; noKids?: unknown; have?: unknown };
   const link = typeof body.link === "string" ? body.link.trim().slice(0, 1000) : "";
   const briefingId = typeof body.briefingId === "string" ? body.briefingId : null;
-  if (!link) return Response.json({ error: "Bitte den Dropbox-Link einfügen." }, { status: 400 });
+  const folder = typeof body.folder === "string" ? body.folder.slice(0, 1000) : null;
+  if (folder !== null && !me.is_admin) {
+    return Response.json({ error: "Aus einem Dropbox-Ordner holen können nur Admins. Bitte einen geteilten Link einfügen." }, { status: 403 });
+  }
+  if (folder === null && !link) return Response.json({ error: "Bitte den Dropbox-Link einfügen." }, { status: 400 });
   if (body.noKids !== true) {
     return Response.json({ error: "Bitte bestätige, dass in dem Dropbox-Ordner keine Fotos oder Videos mit Kindern liegen." }, { status: 400 });
   }
@@ -47,7 +54,10 @@ export async function POST(request: NextRequest) {
   if (room <= 0) return Response.json({ error: `Ein Briefing fasst höchstens ${MAX_FILES} Dateien.` }, { status: 400 });
 
   try {
-    const got = await fetchDropbox(link, { known, room, timeoutMs: 150_000 });
+    const got =
+      folder !== null
+        ? await fetchDropboxFolder(folder, { known, room, timeoutMs: 150_000 })
+        : await fetchDropbox(link, { known, room, timeoutMs: 150_000 });
     const bucket = admin.storage.from("briefings");
     const added: BriefingFile[] = [];
     const skipped = [...got.skipped];

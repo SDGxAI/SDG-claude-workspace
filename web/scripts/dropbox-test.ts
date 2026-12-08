@@ -1,0 +1,152 @@
+/**
+ * Prüft die feste Dropbox-Verbindung gegen eine nachgebaute Dropbox-
+ * Schnittstelle (kein Netz, keine Schlüssel nötig):
+ *
+ *   NODE_OPTIONS=--conditions=react-server npx tsx scripts/dropbox-test.ts
+ */
+import sharp from "sharp";
+import { DropboxError } from "../src/lib/dropbox";
+import { DropboxApi, cleanPath, connectDropbox, folderMedia, insideBase, listFolders, openToken, sealToken } from "../src/lib/dropboxApi";
+
+let failed = 0;
+const ok = (cond: boolean, text: string) => {
+  console.log(`  ${cond ? "ok  " : "FEHLER"}  ${text}`);
+  if (!cond) failed++;
+};
+
+const BASE = "/Team-Ordner „ECOM“/SDG Landing Pages";
+type Entry = { ".tag": "file" | "folder"; name: string; path_lower: string; path_display: string; size?: number };
+
+async function main() {
+  const jpg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#c00" } }).jpeg().toBuffer();
+  const tif = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#0c0" } }).tiff().toBuffer();
+  const mp4 = Buffer.from("0000001866747970", "hex");
+
+  const tree: Record<string, Buffer | null> = {
+    ["/Team-Ordner „ECOM“"]: null,
+    [BASE]: null,
+    [`${BASE}/BIG`]: null,
+    [`${BASE}/BIG/Kawaii`]: null,
+    [`${BASE}/BIG/Kawaii/Fotos`]: null,
+    [`${BASE}/BIG/Kawaii/hero.jpg`]: jpg,
+    [`${BASE}/BIG/Kawaii/Fotos/Seite – grün.tif`]: tif,
+    [`${BASE}/BIG/Kawaii/Fotos/spot.mp4`]: mp4,
+    [`${BASE}/BIG/Kawaii/Briefing.docx`]: Buffer.from("x"),
+    [`${BASE}/BIG/Kawaii/.DS_Store`]: Buffer.from("x"),
+    [`${BASE}/Dickie Toys`]: null,
+    ["/Privat"]: null,
+  };
+  const entry = (path: string): Entry => ({
+    ".tag": tree[path] === null ? "folder" : "file",
+    name: path.split("/").pop()!,
+    path_lower: path.toLowerCase(),
+    path_display: path,
+    ...(tree[path] ? { size: tree[path]!.byteLength } : {}),
+  });
+  const children = (path: string, recursive: boolean) =>
+    Object.keys(tree)
+      .filter((p) => p.toLowerCase().startsWith(`${path.toLowerCase()}/`) && (recursive || !p.slice(path.length + 1).includes("/")))
+      .map(entry);
+
+  const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
+  let accessCount = 0;
+  let expireNext = false;
+  const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
+    const body = init?.body instanceof URLSearchParams ? init.body.toString() : String(init?.body ?? "");
+    calls.push({ url, headers, body });
+    if (url.endsWith("/oauth2/token")) {
+      const p = new URLSearchParams(body);
+      if (p.get("client_id") !== "key" || p.get("client_secret") !== "secret") return json({ error: "invalid_client" }, 401);
+      if (p.get("grant_type") === "authorization_code") {
+        if (p.get("code") !== "code-1" || p.get("redirect_uri") !== "https://sites.example/api/dropbox/callback") return json({ error: "invalid_grant" }, 400);
+        return json({ access_token: "access-0", refresh_token: "refresh-1", expires_in: 14400 });
+      }
+      if (p.get("refresh_token") !== "refresh-1") return json({ error: "invalid_grant" }, 400);
+      return json({ access_token: `access-${++accessCount}`, expires_in: 14400 });
+    }
+    if (url.endsWith("/users/get_current_account")) {
+      return json({ name: { display_name: "Test Konto" }, email: "test@example.com", root_info: { root_namespace_id: "777" } });
+    }
+    // alles Weitere braucht ein gültiges Zugangs-Token und die Wurzel des Team-Bereichs
+    if (headers.authorization !== `Bearer access-${accessCount}` || expireNext) {
+      expireNext = false;
+      return json({ error_summary: "expired_access_token/" }, 401);
+    }
+    if (!/^[\x20-\x7e]*$/.test(headers["dropbox-api-path-root"] ?? "") || JSON.parse(headers["dropbox-api-path-root"]).root !== "777") return json({ error_summary: "path_root" }, 422);
+    if (url.endsWith("/files/list_folder")) {
+      const args = JSON.parse(body) as { path: string; recursive: boolean };
+      if (args.path !== "" && tree[Object.keys(tree).find((p) => p.toLowerCase() === args.path.toLowerCase()) ?? ""] !== null)
+        return json({ error_summary: "path/not_found/..", error: { ".tag": "path" } }, 409);
+      const all = children(args.path, args.recursive);
+      // absichtlich in zwei Seiten, um das Weiterblättern zu prüfen
+      return json({ entries: all.slice(0, 2), cursor: `c:${args.path}:${args.recursive}`, has_more: all.length > 2 });
+    }
+    if (url.endsWith("/files/list_folder/continue")) {
+      const [, path, recursive] = /^c:(.*):(true|false)$/.exec((JSON.parse(body) as { cursor: string }).cursor)!;
+      return json({ entries: children(path, recursive === "true").slice(2), cursor: "end", has_more: false });
+    }
+    if (url.endsWith("/files/download")) {
+      const arg = headers["dropbox-api-arg"];
+      if (!/^[\x20-\x7e]*$/.test(arg)) return json({ error_summary: "bad header" }, 400);
+      const path = (JSON.parse(arg) as { path: string }).path;
+      const hit = Object.keys(tree).find((p) => p.toLowerCase() === path.toLowerCase());
+      if (!hit || !tree[hit]) return json({ error_summary: "path/not_found/" }, 409);
+      return new Response(new Uint8Array(tree[hit]!), { status: 200 });
+    }
+    return json({ error_summary: "unknown" }, 400);
+  }) as typeof fetch;
+
+  console.log("Verbinden");
+  const app = { key: "key", secret: "secret" };
+  const conn = await connectDropbox(app, "code-1", "https://sites.example/api/dropbox/callback");
+  ok(conn.account === "Test Konto" && conn.rootNs === "777", "Konto und Wurzel des Team-Bereichs werden gelesen");
+  ok(!conn.refresh.includes("refresh-1") && openToken(conn.refresh, "secret") === "refresh-1", "Erneuerungs-Token wird verschlüsselt gespeichert");
+  ok(openToken(conn.refresh, "anderes") === null && openToken(sealToken("a", "s"), "s") === "a", "… und lässt sich nur mit dem App-Secret lesen");
+  let denied = false;
+  await connectDropbox(app, "falsch", "https://sites.example/api/dropbox/callback").catch((e) => (denied = e instanceof DropboxError));
+  ok(denied, "Falscher Freigabe-Code wird abgelehnt");
+
+  console.log("Pfade");
+  ok(cleanPath("BIG//Kawaii/") === "/BIG/Kawaii" && cleanPath("") === "" && cleanPath("/a/../b") === null, "Pfade werden gesäubert, „..“ ist nicht erlaubt");
+  ok(insideBase(BASE, "/BIG") === `${BASE}/BIG` && insideBase(BASE, "../Privat") === null, "Ein Pfad kann den Startordner nicht verlassen");
+
+  console.log("Ordner durchklicken");
+  const api = new DropboxApi(app, "refresh-1", conn.rootNs);
+  const top = await listFolders(api, BASE, "");
+  ok(top.folders.map((f) => f.path).join() === "/BIG,/Dickie Toys", "Startordner zeigt seine Unterordner (nicht „Privat“)");
+  const kawaii = await listFolders(api, BASE, "/BIG/Kawaii");
+  ok(kawaii.folders.length === 1 && kawaii.folders[0].path === "/BIG/Kawaii/Fotos" && kawaii.media === 1, "Unterordner und Zahl der Fotos/Videos stimmen (mit Weiterblättern)");
+  const root = await listFolders(api, "", "");
+  ok(root.folders.some((f) => f.name === "Privat") && root.folders.some((f) => f.name === "Team-Ordner „ECOM“"), "Zum Festlegen des Startordners ist die ganze Dropbox sichtbar");
+  let missing = "";
+  await listFolders(api, BASE, "/Gibt es nicht").catch((e) => (missing = e instanceof DropboxError ? e.message : ""));
+  ok(/gibt es in Dropbox nicht/.test(missing), "Fehlender Ordner gibt eine verständliche Meldung");
+
+  console.log("Fotos und Videos holen");
+  expireNext = true; // abgelaufenes Zugangs-Token → wird einmal erneuert
+  const got = await folderMedia(api, BASE, "/BIG/Kawaii");
+  const names = got.files.map((f) => `${f.name}|${f.type}`);
+  ok(names.join() === "Seite – grün.jpg|image/jpeg,spot.mp4|video/mp4,hero.jpg|image/jpeg", `Alle Fotos und Videos aus dem Ordner samt Unterordnern (${names.join()})`);
+  ok(got.skipped.some((s) => /1 andere Datei/.test(s)), "Andere Dateien werden genannt, versteckte ignoriert");
+  ok(accessCount >= 2, "Abgelaufenes Zugangs-Token wird erneuert");
+  ok(calls.every((c) => Object.values(c.headers).every((v) => /^[\x20-\x7e]*$/.test(v))), "Kopfzeilen enthalten nur ASCII (Umlaute und „“ als \\u…)");
+  const again = await folderMedia(api, BASE, "/BIG/Kawaii", { known: new Set(["hero", "spot", "seite – grün"]) });
+  ok(again.files.length === 0 && again.skipped.some((s) => /schon im Briefing/.test(s)), "Schon vorhandene Dateien werden nicht doppelt geholt");
+  const one = await folderMedia(api, BASE, "/BIG/Kawaii", { room: 1 });
+  ok(one.files.length === 1 && one.skipped.some((s) => /kein Platz/.test(s)), "Die Platzgrenze des Briefings gilt");
+  const before = calls.length;
+  const late = await folderMedia(api, BASE, "/BIG/Kawaii", { timeoutMs: -1 });
+  ok(late.files.length === 0 && late.skipped.some((s) => /Zeit hat nicht gereicht/.test(s)) && calls.slice(before).every((c) => !c.url.endsWith("/files/download")), "Nach Ablauf der Zeit wird nichts mehr geladen");
+
+  console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen.` : "\nAlle Prüfungen bestanden.");
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

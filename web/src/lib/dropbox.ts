@@ -181,6 +181,29 @@ export async function fetchDropbox(
     entries = [{ path: got.name, size: got.bytes.byteLength, read: async () => got.bytes }];
   }
 
+  return collectMedia(entries, { known: opts.known, room: opts.room });
+}
+
+/** Eine Datei aus Dropbox, die erst beim Übernehmen gelesen wird. */
+export interface MediaEntry {
+  path: string;
+  size: number;
+  read: () => Promise<Buffer>;
+}
+
+/** Ist das nach dem Dateinamen ein Foto oder Video? */
+export const isMediaName = (name: string) => !!(IMAGE_TYPES[extOf(name)] || VIDEO_TYPES[extOf(name)]);
+
+/**
+ * Aus einer Liste von Dateien die Fotos und Videos übernehmen – für den
+ * geteilten Link (ZIP) und die feste Verbindung (Ordner) dieselben Regeln.
+ * `maxBytes` begrenzt, wie viel insgesamt geladen wird; `deadline` ist der
+ * Zeitpunkt, ab dem nichts Neues mehr angefangen wird.
+ */
+export async function collectMedia(
+  entries: MediaEntry[],
+  opts: { known?: Set<string>; room?: number; maxBytes?: number; deadline?: number } = {},
+): Promise<DropboxResult> {
   const media = entries
     .filter((e) => !/(^|\/)(__MACOSX\/|\.)/.test(e.path) && !baseOf(e.path).startsWith("."))
     .sort((a, b) => a.path.localeCompare(b.path, "de", { numeric: true }));
@@ -190,6 +213,9 @@ export async function fetchDropbox(
   let other = 0;
   let overflow = 0;
   let twice = 0;
+  let heavy = 0;
+  let late = 0;
+  let loaded = 0;
   for (const entry of media) {
     const name = baseOf(entry.path).slice(-200);
     const ext = extOf(name);
@@ -205,20 +231,39 @@ export async function fetchDropbox(
       overflow++;
       continue;
     }
-    if (VIDEO_TYPES[ext]) {
-      if (entry.size > BRIEFING_MAX_BYTES) {
-        skipped.push(`${name}: Video ist größer als ${formatBytes(BRIEFING_MAX_BYTES)}.`);
-        continue;
-      }
-      files.push({ name, type: VIDEO_TYPES[ext], bytes: await entry.read() });
+    if (VIDEO_TYPES[ext] && entry.size > BRIEFING_MAX_BYTES) {
+      skipped.push(`${name}: Video ist größer als ${formatBytes(BRIEFING_MAX_BYTES)}.`);
       continue;
     }
-    const image = await fitImage(name, await entry.read());
+    if (opts.maxBytes && loaded + entry.size > opts.maxBytes) {
+      heavy++;
+      continue;
+    }
+    if (opts.deadline && Date.now() > opts.deadline) {
+      late++;
+      continue;
+    }
+    let bytes: Buffer;
+    try {
+      bytes = await entry.read();
+    } catch (err) {
+      if (err instanceof DropboxError && files.length === 0) throw err;
+      skipped.push(`${name}: ließ sich nicht aus Dropbox laden.`);
+      continue;
+    }
+    loaded += bytes.byteLength;
+    if (VIDEO_TYPES[ext]) {
+      files.push({ name, type: VIDEO_TYPES[ext], bytes });
+      continue;
+    }
+    const image = await fitImage(name, bytes);
     if (image) files.push(image);
     else skipped.push(`${name}: Bild ließ sich nicht lesen.`);
   }
   if (twice) skipped.push(`${twice} ${twice === 1 ? "Datei war" : "Dateien waren"} schon im Briefing.`);
   if (overflow) skipped.push(`${overflow} weitere ${overflow === 1 ? "Datei" : "Dateien"}: Es ist kein Platz mehr (höchstens ${DROPBOX_MAX_FILES} pro Abruf, 60 je Briefing).`);
+  if (heavy) skipped.push(`${heavy} weitere ${heavy === 1 ? "Datei" : "Dateien"}: Der Ordner ist größer als ${formatBytes(opts.maxBytes ?? DROPBOX_MAX_BYTES)}. Bitte einen Unterordner wählen oder noch einmal holen.`);
+  if (late) skipped.push(`${late} weitere ${late === 1 ? "Datei" : "Dateien"}: Die Zeit hat nicht gereicht. Bitte noch einmal holen – was schon da ist, wird übersprungen.`);
   if (other) skipped.push(`${other} ${other === 1 ? "andere Datei" : "andere Dateien"} (keine Fotos oder Videos).`);
   return { files, skipped };
 }

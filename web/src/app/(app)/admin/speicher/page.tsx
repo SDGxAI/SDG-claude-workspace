@@ -23,6 +23,8 @@ const BUCKET_LABEL: Record<string, string> = {
   briefings: "Briefing-Fotos & -Videos",
   avatars: "Profilbilder",
   "project-images": "Bilder (alter Editor)",
+  exports: "Agentur-Exporte",
+  intern: "Einstellungen",
 };
 
 function Bar({ used, limit }: { used: number; limit: number }) {

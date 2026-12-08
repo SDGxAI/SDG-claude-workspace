@@ -62,7 +62,7 @@ function Field({ label, optional, children }: { label: string; optional?: boolea
   );
 }
 
-export function BriefingForm({ brands }: { brands: string[] }) {
+export function BriefingForm({ brands, dropboxFolders = false }: { brands: string[]; dropboxFolders?: boolean }) {
   const [brand, setBrand] = useState("");
   const [title, setTitle] = useState("");
   const [articleNumber, setArticleNumber] = useState("");
@@ -304,6 +304,7 @@ export function BriefingForm({ brands }: { brands: string[] }) {
         </div>
 
         <BriefingDropbox
+          folders={dropboxFolders}
           have={uploads.filter((u) => u.state !== "fehler").map((u) => u.name)}
           onFiles={(files) => {
             if (!files.length) return;

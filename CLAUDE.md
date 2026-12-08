@@ -37,7 +37,11 @@ cd web
 npx tsc --noEmit -p .
 npx next lint
 npx tsx scripts/minicms-test.ts
+NODE_OPTIONS=--conditions=react-server npx tsx scripts/dropbox-test.ts
 ```
 
 Der letzte Befehl prüft das Regelwerk: Eine regelkonforme Beispielseite muss
 ohne Fehler durch den Export gehen, jeder Verstoß muss gemeldet werden.
+
+Der vierte Befehl prüft die feste Dropbox-Verbindung gegen eine nachgebaute
+Dropbox-Schnittstelle (nur nötig, wenn sich `web/src/lib/dropbox*.ts` ändert).

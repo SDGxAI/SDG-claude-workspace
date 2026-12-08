@@ -82,6 +82,22 @@ Briefing. Der Link muss für „Jeder mit dem Link“ freigegeben sein. Grenzen:
 Ordner nur für diese Seite anlegen. Auch hier gilt: keine Aufnahmen mit
 Kindern. „Mit Claude umsetzen“ nutzt bis zu 12 Fotos und 3 Videos (nur MP4).
 
+**Direkt aus einem Dropbox-Ordner holen** (Admins): Ist SDG Sites mit Dropbox
+verbunden, braucht es keinen Link. Im Briefing bei **Aus Dropbox holen** auf
+„Ordner wählen“ → „Dropbox-Ordner öffnen“ klicken, zum Ordner durchklicken und
+„Aus diesem Ordner holen“ wählen. Alle Fotos und Videos darin – auch aus
+Unterordnern – kommen ins Briefing; es gelten dieselben Grenzen wie beim Link.
+SDG Sites liest nur und ändert nichts in Dropbox.
+
+**Dropbox verbinden** (Admins, einmalig): Unter **Verwaltung → Dropbox** steht
+die Anleitung. Kurz: bei Dropbox eine App anlegen („Scoped access“, „Full
+Dropbox“, Berechtigungen `account_info.read`, `files.metadata.read`,
+`files.content.read`), die dort angezeigte Adresse als „Redirect URI“
+eintragen, „App key“ und „App secret“ in Vercel als `DROPBOX_APP_KEY` und
+`DROPBOX_APP_SECRET` hinterlegen und neu deployen. Danach auf „Mit Dropbox
+verbinden“ klicken, mit dem Dropbox-Konto anmelden, das die Landingpage-Ordner
+sieht, und den **Startordner** festlegen – nur darin kann SDG Sites holen.
+
 Admins bekommen bei jedem neuen Briefing eine Mitteilung und eine E-Mail. In
 der Detailansicht können sie den Status setzen und mit **Text erstellen** den
 KI-Text erzeugen.

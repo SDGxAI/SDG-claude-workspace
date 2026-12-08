@@ -2,8 +2,11 @@ import Link from "next/link";
 import { PageContainer } from "@/components/PageContainer";
 import { BriefingForm } from "@/components/briefings/BriefingForm";
 import { SDG_BRANDS } from "@/lib/brands";
+import { getCurrentProfile } from "@/lib/auth";
+import { dropboxConfigured } from "@/lib/dropboxConfig";
 
-export default function NewBriefingPage() {
+export default async function NewBriefingPage() {
+  const me = await getCurrentProfile();
   return (
     <PageContainer>
       <div className="mx-auto max-w-3xl">
@@ -24,7 +27,7 @@ export default function NewBriefingPage() {
           </div>
         </div>
         <div className="mt-6">
-          <BriefingForm brands={[...SDG_BRANDS]} />
+          <BriefingForm brands={[...SDG_BRANDS]} dropboxFolders={!!me?.is_admin && dropboxConfigured()} />
         </div>
       </div>
     </PageContainer>
