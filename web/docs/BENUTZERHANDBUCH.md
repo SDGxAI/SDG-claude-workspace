@@ -89,6 +89,16 @@ verbunden, braucht es keinen Link. Im Briefing bei **Aus Dropbox holen** auf
 Unterordnern – kommen ins Briefing; es gelten dieselben Grenzen wie beim Link.
 SDG Sites liest nur und ändert nichts in Dropbox.
 
+**Dropbox im KI-Editor:** Auch bei **Mit KI ändern** auf der Projektseite
+lassen sich Fotos und Videos aus Dropbox holen. Entweder einen geteilten
+Dropbox-Link in die Anweisung einfügen – oder (Admins, mit verbundener Dropbox)
+den Ordner nennen, so wie er in Dropbox heißt, zum Beispiel: „Nimm die Bilder
+aus Dropbox, BIG, Cubba, ohne Personen und setze sie in die Platzhalter.“ SDG
+Sites zeigt, welchen Ordner es gefunden hat, und fragt nach der Bestätigung,
+dass keine Aufnahmen mit Kindern dabei sind. Geholt wird nur, was direkt in
+diesem Ordner liegt (höchstens 12 Dateien, Videos nur als MP4). Die KI sieht
+sich die Fotos an und baut sie an die passenden Stellen.
+
 **Dropbox verbinden** (Admins, einmalig): Unter **Verwaltung → Dropbox** steht
 die Anleitung. Kurz: bei Dropbox eine App anlegen („Scoped access“, „Full
 Dropbox“, Berechtigungen `account_info.read`, `files.metadata.read`,

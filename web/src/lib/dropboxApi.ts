@@ -308,7 +308,7 @@ export async function browseDropbox(relative: string, scope: "base" | "root"): P
 /** Alle Fotos und Videos eines Ordners (mit Unterordnern) holen – dieselben Regeln wie beim geteilten Link. */
 export async function fetchDropboxFolder(
   relative: string,
-  opts: { known?: Set<string>; room?: number; timeoutMs?: number } = {},
+  opts: { known?: Set<string>; room?: number; timeoutMs?: number; direct?: boolean } = {},
 ): Promise<DropboxResult> {
   const { api, conn } = await open();
   return folderMedia(api, conn.base, relative, opts);
@@ -331,11 +331,12 @@ export async function folderMedia(
   api: DropboxApi,
   base: string,
   relative: string,
-  opts: { known?: Set<string>; room?: number; timeoutMs?: number } = {},
+  opts: { known?: Set<string>; room?: number; timeoutMs?: number; direct?: boolean } = {},
 ): Promise<DropboxResult> {
   const full = insideBase(base, relative);
   if (full === null) throw new DropboxError(NOT_FOUND);
-  const { entries, more } = await api.list(full, true);
+  // `direct`: nur Dateien direkt im Ordner, keine Unterordner.
+  const { entries, more } = await api.list(full, !opts.direct);
   const prefix = full.toLowerCase();
   const files: MediaEntry[] = entries
     .filter((e) => e[".tag"] === "file" && (e.path_display ?? e.path_lower))
@@ -356,4 +357,60 @@ export async function folderMedia(
   });
   if (more) result.skipped.push("Der Ordner enthält sehr viele Dateien – es wurden nur die ersten 3.000 Einträge durchsucht. Bitte einen Unterordner wählen.");
   return result;
+}
+
+// ---------- Ordner aus einem Satz heraus finden ----------
+
+/** Für den Vergleich: klein, ohne Akzente und Sonderzeichen („Bobby-Car“ → „bobby car“). */
+const plain = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/ß/g, "ss")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+export interface FoundFolder {
+  /** Pfad im Startordner. */
+  path: string;
+  /** Ordnernamen vom Startordner aus, zum Anzeigen. */
+  names: string[];
+  /** Fotos und Videos direkt im Ordner. */
+  media: number;
+  subfolders: string[];
+}
+
+/**
+ * Den Ordner finden, den jemand in einem Satz nennt („nimm die Bilder aus
+ * Dropbox, BIG, Cubba, ohne Personen“): Vom Startordner aus wird Ebene für
+ * Ebene der Unterordner genommen, dessen Name im Satz vorkommt.
+ */
+export async function findFolder(api: DropboxApi, base: string, sentence: string): Promise<FoundFolder> {
+  const words = ` ${plain(sentence)} `;
+  const glued = words.replace(/ /g, "");
+  let path = "";
+  const names: string[] = [];
+  let listing = await listFolders(api, base, "");
+  for (let depth = 0; depth < 8; depth++) {
+    let best: { name: string; path: string; score: number } | null = null;
+    for (const f of listing.folders) {
+      const n = plain(f.name);
+      if (n.length < 2) continue;
+      // ganzes Wort (bzw. Wortfolge) – oder zusammengeschrieben, wenn der Name lang genug ist
+      const score = words.includes(` ${n} `) ? 1000 + n.length : n.length >= 5 && glued.includes(n.replace(/ /g, "")) ? n.length : 0;
+      if (score && (!best || score > best.score)) best = { ...f, score };
+    }
+    if (!best) break;
+    path = best.path;
+    names.push(best.name);
+    listing = await listFolders(api, base, path);
+  }
+  return { path, names, media: listing.media, subfolders: listing.folders.map((f) => f.name) };
+}
+
+/** Wie findFolder, mit der gespeicherten Verbindung. */
+export async function findDropboxFolder(sentence: string): Promise<FoundFolder> {
+  const { api, conn } = await open();
+  return findFolder(api, conn.base, sentence);
 }

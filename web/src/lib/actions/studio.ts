@@ -20,6 +20,7 @@ import { loadPage, savePage } from "@/lib/page/store";
 import { checkPage, newRuleBreaks } from "@/lib/minicms/lint";
 import { editorRules } from "@/lib/minicms/rules";
 import type { CommentAnchor } from "@/types/database";
+import type { StudioAsset } from "@/lib/actions/studioDropbox";
 
 /**
  * Bearbeiten direkt auf der Projektseite: Änderungen von Hand (Text, Bild,
@@ -75,7 +76,8 @@ Rules:
 - Insert: replace a neighbouring element by itself plus the new HTML. Delete: "html": "".
 - Match the page's existing classes, structure and tone. Put new or overriding style rules into "css" (it is appended to the page stylesheet, so it wins over older rules); use inline styles only for one-off tweaks.
 - Change nothing the instruction does not ask for. Keep tokens like __ASSET_0__ unchanged. No <script>.
-- Never invent image URLs and never add photos of people. If a new image is needed, add a neutral placeholder block and say so in the summary – the team replaces it by hand.
+- Never invent image URLs and never add photos of people. If a new image is needed, add a neutral placeholder block and say so in the summary – the team replaces it by hand. The only exception are FILES FROM DROPBOX (next rule).
+- FILES FROM DROPBOX: If the instruction ends with a list "FILES FROM DROPBOX", the team supplied these files for this page; you can look at the images. Use exactly the given URLs and no others. Images: <img> with a short German alt text that describes what you see, width and height from the given size, loading="lazy". Videos: <video controls playsinline preload="metadata"> with one of the supplied images as poster, never autoplay with sound. Put them where the instruction says; without a place, replace placeholder blocks or placeholder images whose surrounding text fits the picture. Do not use a file twice and do not force a file in that does not fit – name unused files in the summary. If a supplied image shows a child, do NOT use it and say so in the summary.
 - "summary": one short German sentence saying what you changed.
 - If the instruction concerns parts of the page that are not in the excerpt, return no edits and set "needs_whole_page": true.
 - If the instruction is unclear or nothing has to change, return no edits and explain why in "summary" (German).
@@ -125,6 +127,8 @@ export async function aiEdit(input: {
   instruction?: string;
   sid?: string | null;
   model?: string;
+  /** Dateien, die gerade aus Dropbox geholt wurden (siehe studioDropbox.ts). */
+  assets?: StudioAsset[];
 }): Promise<AiEditResult> {
   const access = await getProjectAccess(input.projectId);
   if (!access?.canEdit) return NO_ACCESS;
@@ -153,6 +157,27 @@ export async function aiEdit(input: {
     sid = main.anchor?.sid ?? null;
   }
   if (!instruction) return { ok: false, error: "Bitte beschreiben, was geändert werden soll." };
+
+  // Dateien aus Dropbox: nur Adressen aus dem Bilder-Speicher dieser Seite.
+  const own = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/ki-assets/${input.projectId}/dropbox/`;
+  const assets = (Array.isArray(input.assets) ? input.assets : [])
+    .filter((a) => a && typeof a.url === "string" && a.url.startsWith(own) && !/[\s"'<>]/.test(a.url))
+    .slice(0, 16);
+  if (assets.length) {
+    instruction +=
+      "\n\nFILES FROM DROPBOX:\n" +
+      assets
+        .map((a, i) => {
+          const name = String(a.name ?? "").replace(/\s+/g, " ").slice(0, 120);
+          const size = a.width && a.height ? `, ${Number(a.width)}×${Number(a.height)} px` : "";
+          return `${i + 1}. ${a.kind === "video" ? "Video (MP4)" : "Image"} „${name}“${size} – URL: ${a.url}`;
+        })
+        .join("\n");
+  }
+  // Fotos kann sich die KI ansehen (SVG und Videos nicht).
+  const images = assets
+    .filter((a) => a.kind === "image" && /\.(jpe?g|png)$/i.test(a.url))
+    .map((a, i) => ({ text: `Image „${String(a.name ?? "").slice(0, 120)}“ (file ${assets.indexOf(a) + 1}, picture ${i + 1}):`, url: a.url }));
   const model = /^claude[\w.-]*$/.test(input.model ?? "") ? input.model : undefined;
 
   const $ = load(page.html);
@@ -178,6 +203,7 @@ export async function aiEdit(input: {
       maxTokens: frag ? 8000 : 16000,
       model,
       schema: SCHEMA,
+      images,
     });
     if (!res.ok) return res;
     if (res.truncated) {

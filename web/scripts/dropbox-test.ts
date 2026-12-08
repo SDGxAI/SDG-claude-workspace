@@ -5,8 +5,8 @@
  *   NODE_OPTIONS=--conditions=react-server npx tsx scripts/dropbox-test.ts
  */
 import sharp from "sharp";
-import { DropboxError } from "../src/lib/dropbox";
-import { DropboxApi, cleanPath, connectDropbox, folderMedia, insideBase, listFolders, openToken, sealToken } from "../src/lib/dropboxApi";
+import { DropboxError, dropboxLinkIn, toPageAsset } from "../src/lib/dropbox";
+import { DropboxApi, cleanPath, connectDropbox, findFolder, folderMedia, insideBase, listFolders, openToken, sealToken } from "../src/lib/dropboxApi";
 
 let failed = 0;
 const ok = (cond: boolean, text: string) => {
@@ -33,6 +33,16 @@ async function main() {
     [`${BASE}/BIG/Kawaii/Fotos/spot.mp4`]: mp4,
     [`${BASE}/BIG/Kawaii/Briefing.docx`]: Buffer.from("x"),
     [`${BASE}/BIG/Kawaii/.DS_Store`]: Buffer.from("x"),
+    [`${BASE}/BIG/Cubba`]: null,
+    [`${BASE}/BIG/Cubba/mit Personen`]: null,
+    [`${BASE}/BIG/Cubba/mit Personen/kind.jpg`]: jpg,
+    [`${BASE}/BIG/Cubba/ohne Personen`]: null,
+    [`${BASE}/BIG/Cubba/ohne Personen/cubba_front.jpg`]: jpg,
+    [`${BASE}/BIG/Cubba/ohne Personen/cubba_seite.tif`]: tif,
+    [`${BASE}/BIG/Cubba/ohne Personen/clip.mov`]: mp4,
+    [`${BASE}/BIG/Cubba/ohne Personen/Rohdaten`]: null,
+    [`${BASE}/BIG/Cubba/ohne Personen/Rohdaten/roh.jpg`]: jpg,
+    [`${BASE}/BIG/Bobby-Car Classic`]: null,
     [`${BASE}/Dickie Toys`]: null,
     ["/Privat"]: null,
   };
@@ -141,6 +151,27 @@ async function main() {
   const before = calls.length;
   const late = await folderMedia(api, BASE, "/BIG/Kawaii", { timeoutMs: -1 });
   ok(late.files.length === 0 && late.skipped.some((s) => /Zeit hat nicht gereicht/.test(s)) && calls.slice(before).every((c) => !c.url.endsWith("/files/download")), "Nach Ablauf der Zeit wird nichts mehr geladen");
+
+  console.log("KI-Editor: Ordner aus einem Satz finden");
+  const said = await findFolder(api, BASE, "teste jetzt ob der dropbox zugang geht unter dem ordner landingpages big und dann cubba ohne personen");
+  ok(said.path === "/BIG/Cubba/ohne Personen" && said.media === 3 && said.names.join(" / ") === "BIG / Cubba / ohne Personen", `„… big und dann cubba ohne personen“ → ${said.names.join(" / ")}`);
+  const half = await findFolder(api, BASE, "nimm die Bilder aus Dropbox BIG Cubba");
+  ok(half.path === "/BIG/Cubba" && half.media === 0 && half.subfolders.join() === "mit Personen,ohne Personen", "Ohne Unterordner bleibt es beim Ordner und nennt die Unterordner (holt nicht „mit Personen“ mit)");
+  const glued = await findFolder(api, BASE, "fotos aus der dropbox vom bobbycar classic bitte");
+  ok(glued.path === "/BIG" || glued.names.length === 0, "Ein Ordner wird nur genommen, wenn die Ebenen davor genannt sind");
+  const glued2 = await findFolder(api, BASE, "dropbox: big, bobbycar classic");
+  ok(glued2.path === "/BIG/Bobby-Car Classic", "Zusammengeschriebene Namen werden erkannt („bobbycar classic“ → „Bobby-Car Classic“)");
+  const none = await findFolder(api, BASE, "hol die Bilder aus Dropbox");
+  ok(none.names.length === 0 && none.subfolders.join() === "BIG,Dickie Toys", "Ohne Ordnernamen wird nichts geraten – die vorhandenen Ordner werden genannt");
+  const direct = await folderMedia(api, BASE, said.path, { direct: true, room: 12 });
+  ok(direct.files.map((f) => f.name).join() === "clip.mov,cubba_front.jpg,cubba_seite.jpg", "Geholt wird nur, was direkt im Ordner liegt (kein Unterordner „Rohdaten“)");
+  const assets = await Promise.all(direct.files.map(toPageAsset));
+  ok(assets[0] === null && assets[1]?.ext === "jpg" && assets[1]?.width === 8 && assets[2]?.type === "image/jpeg", "Fotos werden web-tauglich mit Maßen, ein MOV-Video wird nicht übernommen (nur MP4)");
+  ok(
+    dropboxLinkIn("teste es mal über den link https://www.dropbox.com/scl/fo/abc/xyz?rlkey=1&dl=0 danke") === "https://www.dropbox.com/scl/fo/abc/xyz?rlkey=1&dl=0" &&
+      dropboxLinkIn("siehe https://evil.example/dropbox.com/scl/fo/abc") === null,
+    "Ein Dropbox-Link in der Anweisung wird erkannt, fremde Adressen nicht",
+  );
 
   console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen.` : "\nAlle Prüfungen bestanden.");
   process.exit(failed ? 1 : 0);

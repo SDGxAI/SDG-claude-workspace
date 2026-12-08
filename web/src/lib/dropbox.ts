@@ -267,3 +267,50 @@ export async function collectMedia(
   if (other) skipped.push(`${other} ${other === 1 ? "andere Datei" : "andere Dateien"} (keine Fotos oder Videos).`);
   return { files, skipped };
 }
+
+/** Erster Dropbox-Link in einem Text (z. B. in einer Anweisung an die KI) – oder null. */
+export function dropboxLinkIn(text: string): string | null {
+  const hit = /https?:\/\/(?:www\.)?dropbox\.com\/[^\s<>"']+/i.exec(text);
+  return hit && dropboxDownloadUrl(hit[0]) ? hit[0] : null;
+}
+
+export interface PageAsset {
+  name: string;
+  kind: "image" | "video";
+  type: string;
+  ext: string;
+  bytes: Buffer;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * Eine Datei aus Dropbox für den Einbau in eine Seite aufbereiten: Fotos
+ * web-tauglich (höchstens 2000 px, JPG oder PNG), SVG unverändert, Videos nur
+ * als MP4 (anderes spielt das Mini-CMS nicht ab). null = nicht verwendbar.
+ */
+export async function toPageAsset(file: DropboxFile): Promise<PageAsset | null> {
+  const ext = extOf(file.name);
+  if (file.type.startsWith("video/")) {
+    return ext === "mp4" || file.type === "video/mp4" ? { name: file.name, kind: "video", type: "video/mp4", ext: "mp4", bytes: file.bytes } : null;
+  }
+  if (ext === "svg") return { name: file.name, kind: "image", type: "image/svg+xml", ext: "svg", bytes: file.bytes };
+  try {
+    const alpha = !!(await sharp(file.bytes).metadata()).hasAlpha;
+    const img = sharp(file.bytes, { animated: false }).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true });
+    const { data, info } = alpha
+      ? await img.png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true })
+      : await img.jpeg({ quality: 84, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+    return {
+      name: file.name,
+      kind: "image",
+      type: alpha ? "image/png" : "image/jpeg",
+      ext: alpha ? "png" : "jpg",
+      bytes: data,
+      width: info.width,
+      height: info.height,
+    };
+  } catch {
+    return null;
+  }
+}

@@ -44,6 +44,9 @@ interface Props {
   picking: boolean;
   onPick: () => void;
   onAi: (input: { commentId?: string; instruction?: string; model: string }) => void;
+  /** Die Anweisung nennt Dropbox – vor dem Holen wird nachgefragt. */
+  dropbox: { label: string; count: number | null } | null;
+  onDropbox: (confirmed: boolean) => void;
   onUndo: (entry: AiLogEntry) => void;
 }
 
@@ -145,6 +148,28 @@ export function StudioSidebar(p: Props) {
               ) : null}
             </div>
           ))}
+          {p.dropbox && (
+            <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-950">
+              <p className="font-semibold">📦 Aus Dropbox holen: {p.dropbox.label}</p>
+              <p className="mt-1">
+                {p.dropbox.count === null
+                  ? "Die Fotos und Videos hinter dem Link"
+                  : `${p.dropbox.count} ${p.dropbox.count === 1 ? "Foto/Video" : "Fotos/Videos"} in diesem Ordner`}{" "}
+                werden geholt (höchstens 12 auf einmal) und von der KI eingebaut. Aufnahmen mit <strong>Kindern</strong> dürfen nicht dabei sein.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => p.onDropbox(true)}
+                  className="rounded-lg bg-sdg-red px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sdg-red-dark"
+                >
+                  Keine Kinder zu sehen – holen
+                </button>
+                <button onClick={() => p.onDropbox(false)} className="rounded-lg px-2.5 py-1.5 text-xs text-neutral-600 hover:bg-white">
+                  Abbrechen
+                </button>
+              </div>
+            </div>
+          )}
           <textarea
             rows={2}
             value={text}
