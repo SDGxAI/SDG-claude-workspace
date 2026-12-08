@@ -72,6 +72,16 @@ als Inspiration.
 sind. Solche Aufnahmen (und Dateien über 50 MB) bitte als Transferlink in das
 gelbe Feld eintragen.
 
+**Fotos und Videos aus Dropbox holen:** Statt Dateien einzeln hochzuladen,
+reicht ein Dropbox-Link. In Dropbox beim Ordner (oder bei einer Datei) auf
+„Teilen“ → „Link kopieren“ gehen, den Link im Briefing bei **Aus Dropbox
+holen** einfügen und auf „Holen“ klicken. Alle Fotos und Videos aus dem Ordner
+kommen ins Briefing – beim Einreichen genauso wie später in einem bestehenden
+Briefing. Der Link muss für „Jeder mit dem Link“ freigegeben sein. Grenzen:
+300 MB je Ordner, 40 Dateien je Abruf, Videos bis 50 MB; am besten einen
+Ordner nur für diese Seite anlegen. Auch hier gilt: keine Aufnahmen mit
+Kindern. „Mit Claude umsetzen“ nutzt bis zu 12 Fotos und 3 Videos (nur MP4).
+
 Admins bekommen bei jedem neuen Briefing eine Mitteilung und eine E-Mail. In
 der Detailansicht können sie den Status setzen und mit **Text erstellen** den
 KI-Text erzeugen.
