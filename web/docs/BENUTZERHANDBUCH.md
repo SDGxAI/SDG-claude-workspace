@@ -72,6 +72,42 @@ als Inspiration.
 sind. Solche Aufnahmen (und Dateien über 50 MB) bitte als Transferlink in das
 gelbe Feld eintragen.
 
+**Fotos und Videos aus Dropbox holen:** Statt Dateien einzeln hochzuladen,
+reicht ein Dropbox-Link. In Dropbox beim Ordner (oder bei einer Datei) auf
+„Teilen“ → „Link kopieren“ gehen, den Link im Briefing bei **Aus Dropbox
+holen** einfügen und auf „Holen“ klicken. Alle Fotos und Videos aus dem Ordner
+kommen ins Briefing – beim Einreichen genauso wie später in einem bestehenden
+Briefing. Der Link muss für „Jeder mit dem Link“ freigegeben sein. Grenzen:
+300 MB je Ordner, 40 Dateien je Abruf, Videos bis 50 MB; am besten einen
+Ordner nur für diese Seite anlegen. Auch hier gilt: keine Aufnahmen mit
+Kindern. „Mit Claude umsetzen“ nutzt bis zu 12 Fotos und 3 Videos (nur MP4).
+
+**Direkt aus einem Dropbox-Ordner holen** (Admins): Ist SDG Sites mit Dropbox
+verbunden, braucht es keinen Link. Im Briefing bei **Aus Dropbox holen** auf
+„Ordner wählen“ → „Dropbox-Ordner öffnen“ klicken, zum Ordner durchklicken und
+„Aus diesem Ordner holen“ wählen. Alle Fotos und Videos darin – auch aus
+Unterordnern – kommen ins Briefing; es gelten dieselben Grenzen wie beim Link.
+SDG Sites liest nur und ändert nichts in Dropbox.
+
+**Dropbox im KI-Editor:** Auch bei **Mit KI ändern** auf der Projektseite
+lassen sich Fotos und Videos aus Dropbox holen. Entweder einen geteilten
+Dropbox-Link in die Anweisung einfügen – oder (Admins, mit verbundener Dropbox)
+den Ordner nennen, so wie er in Dropbox heißt, zum Beispiel: „Nimm die Bilder
+aus Dropbox, BIG, Cubba, ohne Personen und setze sie in die Platzhalter.“ SDG
+Sites zeigt, welchen Ordner es gefunden hat, und fragt nach der Bestätigung,
+dass keine Aufnahmen mit Kindern dabei sind. Geholt wird nur, was direkt in
+diesem Ordner liegt (höchstens 12 Dateien, Videos nur als MP4). Die KI sieht
+sich die Fotos an und baut sie an die passenden Stellen.
+
+**Dropbox verbinden** (Admins, einmalig): Unter **Verwaltung → Dropbox** steht
+die Anleitung. Kurz: bei Dropbox eine App anlegen („Scoped access“, „Full
+Dropbox“, Berechtigungen `account_info.read`, `files.metadata.read`,
+`files.content.read`), die dort angezeigte Adresse als „Redirect URI“
+eintragen, „App key“ und „App secret“ in Vercel als `DROPBOX_APP_KEY` und
+`DROPBOX_APP_SECRET` hinterlegen und neu deployen. Danach auf „Mit Dropbox
+verbinden“ klicken, mit dem Dropbox-Konto anmelden, das die Landingpage-Ordner
+sieht, und den **Startordner** festlegen – nur darin kann SDG Sites holen.
+
 Admins bekommen bei jedem neuen Briefing eine Mitteilung und eine E-Mail. In
 der Detailansicht können sie den Status setzen und mit **Text erstellen** den
 KI-Text erzeugen.

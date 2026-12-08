@@ -169,15 +169,26 @@ export async function askClaude(opts: {
   model?: string;
   effort?: AiEffort;
   schema?: Record<string, unknown>;
+  /** Bilder, die sich das Modell ansehen soll (öffentliche Adressen), jeweils mit einer Zeile Text davor. */
+  images?: { text: string; url: string }[];
 }): Promise<AskResult> {
   const c = client();
   if (!c) return NO_KEY;
   const model = opts.model?.trim() || (await defaultModel());
+  const content: string | Anthropic.ContentBlockParam[] = opts.images?.length
+    ? [
+        { type: "text", text: opts.user },
+        ...opts.images.flatMap((img): Anthropic.ContentBlockParam[] => [
+          { type: "text", text: img.text },
+          { type: "image", source: { type: "url", url: img.url } },
+        ]),
+      ]
+    : opts.user;
   const base = {
     model,
     max_tokens: opts.maxTokens,
     system: opts.system,
-    messages: [{ role: "user" as const, content: opts.user }],
+    messages: [{ role: "user" as const, content }],
   };
   const outputConfig: Anthropic.OutputConfig = {
     ...(NO_EFFORT.test(model) ? {} : { effort: opts.effort ?? "low" }),

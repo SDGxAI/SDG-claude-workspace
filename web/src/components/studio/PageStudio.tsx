@@ -13,6 +13,7 @@ import {
   saveAnchors,
   undoAi,
 } from "@/lib/actions/studio";
+import { dropboxImport, dropboxLookup, type DropboxSource, type StudioAsset } from "@/lib/actions/studioDropbox";
 import {
   deleteVersion,
   getVersionHtml,
@@ -163,6 +164,8 @@ export function PageStudio(props: Props) {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [log, setLog] = useState<AiLogEntry[]>([]);
+  // Die Anweisung nennt Dropbox: Vor dem Holen wird nachgefragt (keine Aufnahmen mit Kindern).
+  const [dropbox, setDropbox] = useState<{ instruction: string; model: string; source: DropboxSource; label: string; count: number | null } | null>(null);
   const [showVersions, setShowVersions] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -481,15 +484,23 @@ export function PageStudio(props: Props) {
   }
 
   // --- KI -----------------------------------------------------------------
-  async function runAi(input: { commentId?: string; instruction?: string; model: string }) {
+  async function runAi(input: { commentId?: string; instruction?: string; model: string }, assets?: StudioAsset[], note?: string) {
     if (aiBusy) return;
     const key = input.commentId ?? "chat";
     const question = input.commentId
       ? `Kommentar ${numberOf.get(input.commentId) ?? ""} umsetzen`
       : (input.instruction ?? "");
     setAiBusy(key);
+    // Nennt die Anweisung Dropbox, zuerst klären, was geholt werden soll.
+    if (!input.commentId && !assets && /dropbox/i.test(input.instruction ?? "")) {
+      const found = await dropboxLookup(projectId, input.instruction ?? "").catch(() => ({ ok: false as const, error: "Dropbox ist gerade nicht erreichbar. Bitte noch einmal versuchen." }));
+      setAiBusy(null);
+      if (!found.ok) setLog((l) => [...l, { key, question, answer: found.error, failed: true }]);
+      else setDropbox({ instruction: input.instruction ?? "", model: input.model, source: found.source, label: found.label, count: found.count });
+      return;
+    }
     await queue.current; // erst offene Handarbeit sichern
-    const res = await aiEdit({ projectId, ...input, sid: input.commentId ? null : target?.sid }).catch(() => ({
+    const res = await aiEdit({ projectId, ...input, sid: input.commentId ? null : target?.sid, assets }).catch(() => ({
       ok: false as const,
       error: "Die KI hat zu lange gebraucht oder die Verbindung ist abgebrochen. Bitte erneut versuchen.",
     }));
@@ -522,8 +533,27 @@ export function PageStudio(props: Props) {
       measure();
     }
     setTarget(null);
-    setLog((l) => [...l, { key, question, answer: res.summary, versionNo: res.versionNo }]);
+    setLog((l) => [...l, { key, question, answer: note ? `${res.summary} ${note}` : res.summary, versionNo: res.versionNo }]);
     router.refresh();
+  }
+
+  /** Nach der Bestätigung: Dateien aus Dropbox holen und der KI zum Einbauen geben. */
+  async function runDropbox(confirmed: boolean) {
+    const ask = dropbox;
+    setDropbox(null);
+    if (!ask || !confirmed || aiBusy) return;
+    setAiBusy("chat");
+    const got = await dropboxImport(projectId, ask.source, true).catch(() => ({
+      ok: false as const,
+      error: "Dropbox hat zu lange gebraucht oder die Verbindung ist abgebrochen. Bitte noch einmal versuchen.",
+    }));
+    setAiBusy(null);
+    if (!got.ok) {
+      setLog((l) => [...l, { key: "chat", question: ask.instruction, answer: got.error, failed: true }]);
+      return;
+    }
+    const note = `(${got.assets.length} ${got.assets.length === 1 ? "Datei" : "Dateien"} aus Dropbox geholt${got.skipped.length ? `; nicht übernommen: ${got.skipped.join(" ")}` : ""})`;
+    await runAi({ instruction: ask.instruction, model: ask.model }, got.assets, note);
   }
 
   async function undo(entry: AiLogEntry) {
@@ -852,6 +882,8 @@ export function PageStudio(props: Props) {
         picking={mode === "pick"}
         onPick={() => (target ? setTarget(null) : toggle("pick"))}
         onAi={runAi}
+        dropbox={dropbox ? { label: dropbox.label, count: dropbox.count } : null}
+        onDropbox={runDropbox}
         onUndo={undo}
       />}
     </div>

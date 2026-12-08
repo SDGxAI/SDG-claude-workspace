@@ -5,6 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentProfile } from "@/lib/auth";
 import { PageContainer } from "@/components/PageContainer";
 import { BriefingActions, BriefingText } from "@/components/briefings/BriefingActions";
+import { BriefingDropbox } from "@/components/briefings/BriefingDropbox";
+import { dropboxConfigured } from "@/lib/dropboxConfig";
 import { BRIEFING_STATUS, formatBytes } from "@/lib/briefing";
 import { brandGradient } from "@/lib/ui/brandColor";
 import { ASK_D2S, MINICMS, storeForBrand } from "@/lib/minicms/rules";
@@ -41,6 +43,7 @@ export default async function BriefingPage({ params }: { params: Promise<{ id: s
       : Promise.resolve({ data: null }),
   ]);
   const status = BRIEFING_STATUS[b.status as BriefingStatus];
+  const canEdit = me.is_admin || (b.created_by === me.id && b.status !== "erledigt");
   const date = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "long", year: "numeric" });
 
   return (
@@ -98,6 +101,11 @@ export default async function BriefingPage({ params }: { params: Promise<{ id: s
               >
                 📦 Transferlink (Aufnahmen mit Kindern / große Dateien) öffnen ↗
               </a>
+            )}
+            {canEdit && (
+              <div className="mb-4">
+                <BriefingDropbox briefingId={b.id} folders={me.is_admin && dropboxConfigured()} />
+              </div>
             )}
             {files.length === 0 ? (
               <p className="text-neutral-500">Keine Dateien hochgeladen.</p>
@@ -175,7 +183,7 @@ export default async function BriefingPage({ params }: { params: Promise<{ id: s
             ...(b.article_number ? [] : ["Artikelnummer – ohne sie gibt es keinen Kauf-Button."]),
           ]}
           isAdmin={me.is_admin}
-          canEdit={me.is_admin || (b.created_by === me.id && b.status !== "erledigt")}
+          canEdit={canEdit}
           canDelete={me.is_admin || (b.created_by === me.id && b.status === "neu")}
         />
       </div>

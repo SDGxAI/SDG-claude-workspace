@@ -33,6 +33,12 @@ Unter **Project Settings → Environment Variables** folgende Werte eintragen
 `NEXT_PUBLIC_SITE_URL` wird für die Links in den Einladungs-E-Mails
 gebraucht und muss auf die tatsächliche Deployment-URL zeigen.
 
+Optional, für die feste Dropbox-Verbindung (Briefing → „Aus Dropbox holen“ →
+„Ordner wählen“): `DROPBOX_APP_KEY` und `DROPBOX_APP_SECRET` (beide
+**geheim**) aus der eigenen Dropbox-App. Die Einrichtung steht in SDG Sites
+unter **Verwaltung → Dropbox**. Ohne diese Werte funktioniert weiter der Weg
+über einen geteilten Dropbox-Link.
+
 ## 3. Supabase-Konfiguration prüfen
 
 Im Supabase-Dashboard (einmalig, siehe auch `docs/ADMIN_SETUP.md`):

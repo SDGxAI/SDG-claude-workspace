@@ -5,11 +5,15 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { prepareBriefingUpload, submitBriefing } from "@/lib/actions/briefings";
 import { BRIEFING_MAX_BYTES, formatBytes } from "@/lib/briefing";
+import { BriefingDropbox } from "@/components/briefings/BriefingDropbox";
 import type { BriefingFile } from "@/types/database";
 
 interface Upload {
   key: string;
-  file: File;
+  name: string;
+  size: number;
+  /** Fehlt bei Dateien, die aus Dropbox geholt wurden. */
+  file?: File;
   preview: string | null;
   state: "laedt" | "fertig" | "fehler";
   error?: string;
@@ -58,7 +62,7 @@ function Field({ label, optional, children }: { label: string; optional?: boolea
   );
 }
 
-export function BriefingForm({ brands }: { brands: string[] }) {
+export function BriefingForm({ brands, dropboxFolders = false }: { brands: string[]; dropboxFolders?: boolean }) {
   const [brand, setBrand] = useState("");
   const [title, setTitle] = useState("");
   const [articleNumber, setArticleNumber] = useState("");
@@ -82,7 +86,7 @@ export function BriefingForm({ brands }: { brands: string[] }) {
   const patch = (key: string, change: Partial<Upload>) =>
     setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...change } : u)));
 
-  async function upload(u: Upload) {
+  async function upload(u: Upload & { file: File }) {
     try {
       if (u.file.size > BRIEFING_MAX_BYTES) {
         throw new Error(`Größer als ${formatBytes(BRIEFING_MAX_BYTES)} – bitte per Transferlink schicken.`);
@@ -111,6 +115,8 @@ export function BriefingForm({ brands }: { brands: string[] }) {
       .filter((f) => /^(image|video)\//.test(f.type))
       .map((file) => ({
         key: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
         file,
         preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
         state: "laedt" as const,
@@ -297,6 +303,20 @@ export function BriefingForm({ brands }: { brands: string[] }) {
           />
         </div>
 
+        <BriefingDropbox
+          folders={dropboxFolders}
+          have={uploads.filter((u) => u.state !== "fehler").map((u) => u.name)}
+          onFiles={(files) => {
+            if (!files.length) return;
+            setUploads((cur) => [
+              ...cur,
+              ...files.map((f) => ({ key: f.path, name: f.name, size: f.size, preview: null, state: "fertig" as const, stored: f })),
+            ]);
+            // Für diese Dateien wurde es beim Holen schon bestätigt.
+            setNoKids(true);
+          }}
+        />
+
         <div
           onClick={() => picker.current?.click()}
           onDragOver={(e) => {
@@ -338,7 +358,7 @@ export function BriefingForm({ brands }: { brands: string[] }) {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={u.preview} alt="" className="h-full w-full object-cover" />
                   ) : (
-                    <span className="text-3xl">🎬</span>
+                    <span className="text-3xl">{u.stored?.type.startsWith("image/") ? "🖼️" : "🎬"}</span>
                   )}
                   {u.state === "laedt" && (
                     <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs font-medium text-neutral-700">
@@ -347,9 +367,9 @@ export function BriefingForm({ brands }: { brands: string[] }) {
                   )}
                 </div>
                 <div className="px-2.5 py-2 text-xs">
-                  <div className="truncate font-medium text-neutral-800">{u.file.name}</div>
+                  <div className="truncate font-medium text-neutral-800">{u.name}</div>
                   <div className={u.state === "fehler" ? "text-sdg-red" : "text-neutral-400"}>
-                    {u.state === "fehler" ? u.error : u.state === "fertig" ? `✓ ${formatBytes(u.file.size)}` : formatBytes(u.file.size)}
+                    {u.state === "fehler" ? u.error : u.state === "fertig" ? `✓ ${formatBytes(u.size)}` : formatBytes(u.size)}
                   </div>
                 </div>
                 <button
