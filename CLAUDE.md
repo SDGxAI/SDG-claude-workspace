@@ -44,4 +44,5 @@ Der letzte Befehl prüft das Regelwerk: Eine regelkonforme Beispielseite muss
 ohne Fehler durch den Export gehen, jeder Verstoß muss gemeldet werden.
 
 Der vierte Befehl prüft die feste Dropbox-Verbindung gegen eine nachgebaute
-Dropbox-Schnittstelle (nur nötig, wenn sich `web/src/lib/dropbox*.ts` ändert).
+Dropbox-Schnittstelle und die Farbmessung für den KI-Editor (nur nötig, wenn
+sich `web/src/lib/dropbox*.ts` oder `web/src/lib/page/look.ts` ändert).

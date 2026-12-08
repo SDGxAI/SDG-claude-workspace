@@ -99,6 +99,14 @@ dass keine Aufnahmen mit Kindern dabei sind. Geholt wird nur, was direkt in
 diesem Ordner liegt (höchstens 12 Dateien, Videos nur als MP4). Die KI sieht
 sich die Fotos an und baut sie an die passenden Stellen.
 
+**Die KI sieht sich Bilder an:** Geht es in der Anweisung um Farben („nimm
+die genauen Farben vom Produkt“) oder muss die KI wissen, was auf einem Bild
+ist, sieht sie sich die Fotos der Seite an (höchstens 8). Die Farben werden
+dabei direkt aus den Bildpunkten gemessen und als HEX-Werte übernommen; die KI
+nennt die verwendeten Werte in ihrer Antwort. Pantone-Nummern lassen sich aus
+einem Foto nicht ablesen – wer sie braucht, schreibt sie (oder die HEX-Werte
+aus dem Styleguide) in die Anweisung.
+
 **Dropbox verbinden** (Admins, einmalig): Unter **Verwaltung → Dropbox** steht
 die Anleitung. Kurz: bei Dropbox eine App anlegen („Scoped access“, „Full
 Dropbox“, Berechtigungen `account_info.read`, `files.metadata.read`,
