@@ -11,6 +11,7 @@ interface Result {
   blocked: { wish: string; reason: string }[];
   open: string[];
   photos: number;
+  videos?: number;
 }
 
 function List({ title, items, tone }: { title: string; items: string[]; tone: "red" | "amber" }) {
@@ -213,7 +214,7 @@ export function BriefingBuild({
         <div className="mt-4 space-y-3">
           {!result.blocked.length && (
             <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-              Die Seite hält alle Vorgaben des Mini-CMS ein{result.photos ? ` und nutzt ${result.photos} Fotos aus dem Briefing` : ""}.
+              Die Seite hält alle Vorgaben des Mini-CMS ein{result.photos ? ` und nutzt ${result.photos} Fotos${result.videos ? ` und ${result.videos} ${result.videos === 1 ? "Video" : "Videos"}` : ""} aus dem Briefing` : ""}.
             </p>
           )}
           <List
